@@ -61,7 +61,15 @@ dependencies {
     // the schema and generates the DAO code, so a typo in SQL fails the build instead
     // of crashing at runtime. It is not packaged into the APK.
     ksp(libs.androidx.room.compiler)
+
+    // Navigation between screens, including clearing the back stack on logout.
+    implementation(libs.androidx.navigation.compose)
+    // viewModel() and viewModelFactory { } for Compose: ViewModels survive rotation
+    // and get their dependencies from AppContainer (manual DI, no Hilt).
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     testImplementation(libs.junit)
+    // Test-only: replaces Android's main thread so ViewModels can run in JVM unit tests.
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
