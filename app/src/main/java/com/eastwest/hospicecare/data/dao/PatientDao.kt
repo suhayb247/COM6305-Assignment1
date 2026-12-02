@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.eastwest.hospicecare.data.entity.NextOfKin
 import com.eastwest.hospicecare.data.entity.Patient
 import com.eastwest.hospicecare.data.entity.PatientStatus
 import kotlinx.coroutines.flow.Flow
@@ -45,4 +46,21 @@ interface PatientDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM patient WHERE hospiceNumber = :hospiceNumber)")
     suspend fun existsByHospiceNumber(hospiceNumber: String): Boolean
+
+    /** Used to tell "this NHS number is mine" from "another patient has it" when editing. */
+    @Query("SELECT * FROM patient WHERE nhsFormatNumber = :nhsFormatNumber LIMIT 1")
+    suspend fun findByNhsFormatNumber(nhsFormatNumber: String): Patient?
+
+    /**
+     * Registers a patient and their next of kin together. An @Insert with several
+     * parameters runs as ONE transaction: if either row fails (for example a
+     * duplicate NHS number), neither is saved, so there is never a half-registered
+     * patient.
+     */
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertWithNextOfKin(patient: Patient, nextOfKin: NextOfKin)
+
+    /** Same idea for edits: patient and next of kin are updated together or not at all. */
+    @Update
+    suspend fun updateWithNextOfKin(patient: Patient, nextOfKin: NextOfKin)
 }
