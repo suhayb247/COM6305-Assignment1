@@ -1,0 +1,39 @@
+package com.eastwest.hospicecare.data.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import com.eastwest.hospicecare.data.entity.Staff
+
+/**
+ * Staff table access. Every query binds values with :name placeholders, which
+ * Room compiles to SQLite bound parameters. User input is never pasted into the
+ * SQL text, so `' OR 1=1 --` is treated as a literal username (SR-08, MUC-04).
+ *
+ * Functions are `suspend`: Room runs them off the main thread, and Room refuses
+ * main-thread database access by default.
+ */
+@Dao
+interface StaffDao {
+
+    // ABORT: inserting a duplicate username/email throws instead of silently
+    // overwriting an existing account (REPLACE would delete and re-create the row).
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(staff: Staff)
+
+    @Update
+    suspend fun update(staff: Staff)
+
+    @Query("SELECT * FROM staff WHERE id = :id")
+    suspend fun findById(id: String): Staff?
+
+    // The column's NOCASE collation makes this match regardless of letter case (US-01).
+    @Query("SELECT * FROM staff WHERE username = :username LIMIT 1")
+    suspend fun findByUsername(username: String): Staff?
+
+    // Used once on first launch to decide whether to seed the synthetic admin account.
+    @Query("SELECT COUNT(*) FROM staff")
+    suspend fun count(): Int
+}
