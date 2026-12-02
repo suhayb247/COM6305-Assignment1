@@ -1,6 +1,8 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    // KSP runs Room's annotation processor at compile time (see room-compiler below).
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -36,6 +38,12 @@ android {
     }
 }
 
+// Room writes a JSON copy of each schema version to app/schemas/. It is committed to git
+// so schema changes are visible in code review and future migrations can be tested.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
@@ -45,6 +53,14 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+
+    // Room: typed, parameterised access to SQLite (SR-08). room-runtime is the library
+    // the app ships; it includes coroutine (suspend) and Flow support.
+    implementation(libs.androidx.room.runtime)
+    // room-compiler runs only at build time (via KSP). It checks every @Query against
+    // the schema and generates the DAO code, so a typo in SQL fails the build instead
+    // of crashing at runtime. It is not packaged into the APK.
+    ksp(libs.androidx.room.compiler)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
