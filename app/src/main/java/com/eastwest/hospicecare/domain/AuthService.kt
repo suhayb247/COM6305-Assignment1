@@ -141,6 +141,12 @@ class AuthService(
     }
 
     /**
+     * True on a fresh install (no staff yet), when the app must show first-run
+     * setup instead of the login screen.
+     */
+    suspend fun isFirstRun(): Boolean = staffDao.count() == 0
+
+    /**
      * Creates the first Administrator on a fresh install. It works only while the
      * staff table is empty; after that, accounts are created by an admin (US-08).
      * The password is typed by the person installing the app, so there is no
