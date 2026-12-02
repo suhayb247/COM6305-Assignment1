@@ -1,0 +1,49 @@
+package com.eastwest.hospicecare
+
+import android.content.Context
+import com.eastwest.hospicecare.data.AppDatabase
+import com.eastwest.hospicecare.data.PatientRepository
+import com.eastwest.hospicecare.domain.AuthService
+import com.eastwest.hospicecare.domain.PasswordPolicy
+import com.eastwest.hospicecare.domain.SessionManager
+import com.eastwest.hospicecare.security.PasswordHasher
+import java.time.Clock
+
+/**
+ * Manual dependency injection (05-architecture: Hilt rejected for project size).
+ *
+ * This one object builds every long-lived service once and hands the same
+ * instance to whoever needs it. There is no framework or generated code: you can
+ * read top to bottom exactly what depends on what. ViewModels get their
+ * dependencies from here through a factory (see ui/navigation/AppNavHost.kt).
+ *
+ * `by lazy` builds each object on first use, so app start-up does not open the
+ * database or load the password blocklist until a screen needs them.
+ */
+class AppContainer(context: Context) {
+
+    private val appContext = context.applicationContext
+
+    // The system clock, in the device's time zone, so "today" for date checks is
+    // the local date. Tests pass a fixed clock instead.
+    val clock: Clock = Clock.systemDefaultZone()
+
+    private val database: AppDatabase by lazy { AppDatabase.build(appContext) }
+
+    val sessionManager = SessionManager()
+
+    val passwordPolicy: PasswordPolicy by lazy { PasswordPolicy() }
+
+    val authService: AuthService by lazy {
+        AuthService(
+            staffDao = database.staffDao(),
+            hasher = PasswordHasher(),
+            policy = passwordPolicy, // one shared copy of the blocklist
+            clock = clock,
+        )
+    }
+
+    val patientRepository: PatientRepository by lazy {
+        PatientRepository(database.patientDao(), database.nextOfKinDao(), clock)
+    }
+}

@@ -1,6 +1,9 @@
 package com.eastwest.hospicecare.domain
 
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.format.ResolverStyle
 
 /**
  * Result of validating one input. A sealed interface forces callers to handle
@@ -97,6 +100,60 @@ object Validators {
         admission.isAfter(today) -> ValidationResult.Invalid("Admission date cannot be in the future")
         admission.isBefore(referral) ->
             ValidationResult.Invalid("Admission date cannot be before the referral date")
+        else -> ValidationResult.Valid
+    }
+
+    // ---- Added for the R1 screens (first-run setup and patient form) --------
+
+    const val ADDRESS_MAX_LENGTH = 200
+    private val EARLIEST_DATE_OF_BIRTH: LocalDate = LocalDate.of(1900, 1, 1)
+
+    // 3 to 50 letters, digits, dots, underscores or hyphens, such as "j.smith".
+    private val USERNAME_REGEX = Regex("^[A-Za-z0-9._-]{3,50}$")
+
+    // Letters, digits, spaces and the punctuation real addresses use. Rejects
+    // characters such as < > ; = " that only appear in injection attempts.
+    private val ADDRESS_REGEX = Regex("^[\\p{L}0-9 ,.'\\-/#]+$")
+
+    // UK order, day/month/year. STRICT rejects impossible dates such as 31/02/2026
+    // instead of quietly rolling them over to 3 March. "uuuu" is the ISO year,
+    // which STRICT mode needs; "d/M" accepts both 1/2/2026 and 01/02/2026.
+    private val UK_DATE: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("d/M/uuuu").withResolverStyle(ResolverStyle.STRICT)
+
+    fun validateUsername(input: String): ValidationResult = when {
+        input.isBlank() -> ValidationResult.Invalid("Username is required")
+        !USERNAME_REGEX.matches(input) ->
+            ValidationResult.Invalid("3 to 50 letters, digits, dots, hyphens or underscores")
+        else -> ValidationResult.Valid
+    }
+
+    /** Turns "DD/MM/YYYY" into a date, or returns null if it is not a real date. */
+    fun parseUkDate(input: String): LocalDate? =
+        try {
+            LocalDate.parse(input.trim(), UK_DATE)
+        } catch (e: DateTimeParseException) {
+            null
+        }
+
+    fun validateDateText(input: String): ValidationResult = when {
+        input.isBlank() -> ValidationResult.Invalid("Date is required")
+        parseUkDate(input) == null -> ValidationResult.Invalid("Enter a real date as DD/MM/YYYY")
+        else -> ValidationResult.Valid
+    }
+
+    fun validateDateOfBirth(dateOfBirth: LocalDate, today: LocalDate): ValidationResult = when {
+        dateOfBirth.isAfter(today) -> ValidationResult.Invalid("Date of birth cannot be in the future")
+        dateOfBirth.isBefore(EARLIEST_DATE_OF_BIRTH) -> ValidationResult.Invalid("Enter a date after 1900")
+        else -> ValidationResult.Valid
+    }
+
+    fun validateAddress(input: String): ValidationResult = when {
+        input.isBlank() -> ValidationResult.Invalid("Address is required")
+        input.length > ADDRESS_MAX_LENGTH ->
+            ValidationResult.Invalid("Address must be $ADDRESS_MAX_LENGTH characters or fewer")
+        !ADDRESS_REGEX.matches(input) ->
+            ValidationResult.Invalid("Use letters, numbers, spaces and , . ' - / # only")
         else -> ValidationResult.Valid
     }
 

@@ -1,0 +1,172 @@
+package com.eastwest.hospicecare.ui.navigation
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.eastwest.hospicecare.AppContainer
+import com.eastwest.hospicecare.ui.login.LoginScreen
+import com.eastwest.hospicecare.ui.login.LoginViewModel
+import com.eastwest.hospicecare.ui.patients.PatientDetailScreen
+import com.eastwest.hospicecare.ui.patients.PatientDetailViewModel
+import com.eastwest.hospicecare.ui.patients.PatientFormScreen
+import com.eastwest.hospicecare.ui.patients.PatientFormViewModel
+import com.eastwest.hospicecare.ui.patients.PatientListScreen
+import com.eastwest.hospicecare.ui.patients.PatientListViewModel
+import com.eastwest.hospicecare.ui.setup.FirstRunSetupScreen
+import com.eastwest.hospicecare.ui.setup.FirstRunSetupViewModel
+
+/** Route names. Patient IDs are UUIDs, so they are safe to put in a route. */
+object Routes {
+    const val START = "start"
+    const val SETUP = "setup"
+    const val LOGIN = "login"
+    const val PATIENTS = "patients"
+    const val PATIENT_DETAIL = "patient/{id}"
+    const val PATIENT_FORM = "patientForm?id={id}"
+
+    fun patientDetail(id: String) = "patient/$id"
+    fun patientForm(id: String? = null) = if (id == null) "patientForm" else "patientForm?id=$id"
+
+    /** Screens that show patient data and so need someone logged in. */
+    val protectedRoutes = setOf(PATIENTS, PATIENT_DETAIL, PATIENT_FORM)
+}
+
+/**
+ * The app's screens: FirstRunSetup -> Login -> PatientList -> PatientDetail / PatientForm.
+ *
+ * Each `viewModel(factory = …)` builds the ViewModel from AppContainer (manual DI).
+ * A ViewModel belongs to its back-stack entry: when the entry is removed (Back, or
+ * the logout below), the ViewModel and any patient data it holds are cleared.
+ */
+@Composable
+fun AppNavHost(container: AppContainer, navController: NavHostController = rememberNavController()) {
+
+    // ---- Logout / no-session guard ---------------------------------------------
+    // If there is no session while a protected screen is showing (after Logout, or
+    // after Android restores the screen stack in a new process where the in-memory
+    // session no longer exists), remove EVERY screen from the back stack and show
+    // Login. With the stack empty, Back cannot return to patient data.
+    val session by container.sessionManager.current.collectAsState()
+    val entry by navController.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+    LaunchedEffect(session, route) {
+        if (session == null && route in Routes.protectedRoutes) {
+            navController.navigate(Routes.LOGIN) {
+                popUpTo(navController.graph.id) { inclusive = true }
+            }
+        }
+    }
+
+    NavHost(navController = navController, startDestination = Routes.START) {
+
+        // Decides between first-run setup and login, then removes itself from the stack.
+        composable(Routes.START) {
+            LaunchedEffect(Unit) {
+                val next = if (container.authService.isFirstRun()) Routes.SETUP else Routes.LOGIN
+                navController.navigate(next) { popUpTo(Routes.START) { inclusive = true } }
+            }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        }
+
+        composable(Routes.SETUP) {
+            val vm: FirstRunSetupViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer { FirstRunSetupViewModel(container.authService, container.passwordPolicy) }
+                },
+            )
+            FirstRunSetupScreen(vm, onCompleted = {
+                // Setup can never be reached again with Back.
+                navController.navigate(Routes.LOGIN) { popUpTo(Routes.SETUP) { inclusive = true } }
+            })
+        }
+
+        composable(Routes.LOGIN) {
+            val vm: LoginViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer { LoginViewModel(container.authService, container.sessionManager, container.clock) }
+                },
+            )
+            LoginScreen(vm, onLoggedIn = {
+                // Remove Login, so Back from the patient list leaves the app instead.
+                navController.navigate(Routes.PATIENTS) { popUpTo(Routes.LOGIN) { inclusive = true } }
+            })
+        }
+
+        composable(Routes.PATIENTS) {
+            val vm: PatientListViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer { PatientListViewModel(container.patientRepository, container.sessionManager) }
+                },
+            )
+            PatientListScreen(
+                viewModel = vm,
+                onOpenPatient = { navController.navigate(Routes.patientDetail(it)) },
+                onRegister = { navController.navigate(Routes.patientForm()) },
+            )
+        }
+
+        composable(
+            Routes.PATIENT_DETAIL,
+            arguments = listOf(navArgument("id") { type = NavType.StringType }),
+        ) { backStackEntry ->
+            val id = backStackEntry.arguments?.getString("id").orEmpty()
+            val vm: PatientDetailViewModel = viewModel(
+                factory = viewModelFactory { initializer { PatientDetailViewModel(container.patientRepository, id) } },
+            )
+            PatientDetailScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                onEdit = { navController.navigate(Routes.patientForm(id)) },
+                onArchived = { navController.popBackStack(Routes.PATIENTS, inclusive = false) },
+            )
+        }
+
+        composable(
+            Routes.PATIENT_FORM,
+            arguments = listOf(
+                navArgument("id") {
+                    type = NavType.StringType
+                    nullable = true // no id = register a new patient
+                    defaultValue = null
+                },
+            ),
+        ) { backStackEntry ->
+            val id = backStackEntry.arguments?.getString("id")
+            val vm: PatientFormViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer { PatientFormViewModel(container.patientRepository, container.clock, id) }
+                },
+            )
+            PatientFormScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                onSaved = { savedId ->
+                    if (id == null) {
+                        // New patient: show their record; Back then returns to the list, not the form.
+                        navController.navigate(Routes.patientDetail(savedId)) {
+                            popUpTo(Routes.PATIENTS) { inclusive = false }
+                        }
+                    } else {
+                        navController.popBackStack() // back to the detail screen, which reloads
+                    }
+                },
+            )
+        }
+    }
+}
