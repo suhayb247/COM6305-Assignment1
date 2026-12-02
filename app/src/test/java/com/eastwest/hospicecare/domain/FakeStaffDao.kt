@@ -1,0 +1,45 @@
+package com.eastwest.hospicecare.domain
+
+import com.eastwest.hospicecare.data.dao.StaffDao
+import com.eastwest.hospicecare.data.entity.Staff
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+/**
+ * In-memory StaffDao for JVM unit tests (no emulator, no SQLite).
+ * It copies the real table's rules that AuthService relies on: case-insensitive
+ * usernames (NOCASE) and insert failing on a duplicate (OnConflictStrategy.ABORT).
+ */
+class FakeStaffDao : StaffDao {
+    val rows = linkedMapOf<String, Staff>()
+
+    override suspend fun insert(staff: Staff) {
+        check(staff.id !in rows && findByUsername(staff.username) == null) { "UNIQUE constraint failed" }
+        rows[staff.id] = staff
+    }
+
+    override suspend fun update(staff: Staff) {
+        if (staff.id in rows) rows[staff.id] = staff
+    }
+
+    override suspend fun findById(id: String): Staff? = rows[id]
+
+    override suspend fun findByUsername(username: String): Staff? =
+        rows.values.firstOrNull { it.username.equals(username, ignoreCase = true) }
+
+    override suspend fun count(): Int = rows.size
+}
+
+/** A Clock the test can move forward, for testing the 15-minute lock without waiting. */
+class MutableClock(var now: Instant = Instant.parse("2026-12-02T09:00:00Z")) : Clock() {
+    override fun instant(): Instant = now
+    override fun millis(): Long = now.toEpochMilli()
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+    override fun withZone(zone: ZoneId?): Clock = this
+
+    fun advanceMinutes(minutes: Long) {
+        now = now.plusSeconds(minutes * 60)
+    }
+}
