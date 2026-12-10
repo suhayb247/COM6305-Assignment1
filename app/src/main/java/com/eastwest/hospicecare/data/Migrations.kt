@@ -59,3 +59,23 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_visit_appointmentId` ON `visit` (`appointmentId`)")
     }
 }
+
+/**
+ * v3 -> v4: adds the append-only audit_log table (US-18, R2). Existing rows are
+ * untouched, and the trail starts empty: there is no history to back-fill.
+ * AUTOINCREMENT (from autoGenerate) means an id is never reused, so the ids show
+ * the order in which entries were written.
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `audit_log` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, " +
+                "`actorId` TEXT, `action` TEXT NOT NULL, `entityType` TEXT, `entityId` TEXT, " +
+                "`outcome` TEXT NOT NULL)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_log_timestamp` ON `audit_log` (`timestamp`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_log_actorId` ON `audit_log` (`actorId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_log_action` ON `audit_log` (`action`)")
+    }
+}

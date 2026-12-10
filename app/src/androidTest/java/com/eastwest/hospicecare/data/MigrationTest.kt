@@ -20,8 +20,8 @@ import org.junit.runner.RunWith
  *    the target schema JSON, so a typo in the migration SQL fails here.
  * 3. Checks the existing rows survived and the new tables work.
  *
- * 1 -> 3 runs both migrations in a row: the path an R1 install takes when it
- * updates straight to R2.
+ * 1 -> 3 and 1 -> 4 run the migrations in a row: the path an R1 install takes
+ * when it updates straight to the latest R2 build.
  */
 @RunWith(AndroidJUnit4::class)
 class MigrationTest {
@@ -79,6 +79,58 @@ class MigrationTest {
         db.execSQL("INSERT INTO care_team (patientId, staffId) VALUES ('p1', 's1')")
         insertAppointmentAndVisit(db)
         db.close()
+    }
+
+    @Test
+    fun migrate3To4_keepsDataAndAddsAuditLog() {
+        helper.createDatabase(TEST_DB, 3).use { db ->
+            insertStaffAndPatient(db)
+            db.execSQL("INSERT INTO care_team (patientId, staffId) VALUES ('p1', 's1')")
+            insertAppointmentAndVisit(db)
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 4, true, MIGRATION_3_4)
+
+        listOf("staff", "patient", "care_team", "appointment", "visit").forEach { table ->
+            db.query("SELECT COUNT(*) FROM $table").use { it.moveToFirst(); assertEquals(table, 1, it.getInt(0)) }
+        }
+        insertAuditRows(db)
+        db.close()
+    }
+
+    @Test
+    fun migrate1To4_fullPath() {
+        helper.createDatabase(TEST_DB, 1).use { db -> insertStaffAndPatient(db) }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 4, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+
+        db.query("SELECT COUNT(*) FROM patient").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        db.query("SELECT COUNT(*) FROM staff").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        db.execSQL("INSERT INTO care_team (patientId, staffId) VALUES ('p1', 's1')")
+        insertAppointmentAndVisit(db)
+        insertAuditRows(db)
+        db.close()
+    }
+
+    /**
+     * The audit table starts empty, accepts rows (including a null actor, for a
+     * failed login by an unknown username) and numbers them in order.
+     */
+    private fun insertAuditRows(db: SupportSQLiteDatabase) {
+        db.query("SELECT COUNT(*) FROM audit_log").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        db.execSQL(
+            "INSERT INTO audit_log (timestamp, actorId, action, entityType, entityId, outcome) " +
+                "VALUES (1000, 's1', 'LOGIN', 'STAFF', 's1', 'SUCCESS')",
+        )
+        db.execSQL(
+            "INSERT INTO audit_log (timestamp, actorId, action, entityType, entityId, outcome) " +
+                "VALUES (2000, NULL, 'LOGIN', NULL, NULL, 'FAILED')",
+        )
+        db.query("SELECT id FROM audit_log ORDER BY id").use {
+            assertEquals(2, it.count)
+            it.moveToFirst(); val first = it.getLong(0)
+            it.moveToNext(); assertTrue("ids increase", it.getLong(0) > first)
+        }
     }
 
     private fun insertStaffAndPatient(db: SupportSQLiteDatabase) {
