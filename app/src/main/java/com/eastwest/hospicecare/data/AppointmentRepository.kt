@@ -15,7 +15,6 @@ import com.eastwest.hospicecare.domain.AccessDeniedException
 import com.eastwest.hospicecare.domain.AppointmentField
 import com.eastwest.hospicecare.domain.AppointmentRules
 import com.eastwest.hospicecare.domain.ConflictChecker
-import com.eastwest.hospicecare.domain.Decision
 import com.eastwest.hospicecare.domain.Permission
 import com.eastwest.hospicecare.domain.PolicyCheck
 import com.eastwest.hospicecare.domain.Scope
@@ -240,7 +239,8 @@ class AppointmentRepository(
         if (clashes.isEmpty()) return null
         return BookingResult.Conflict(
             clashes.map { row ->
-                val canSeePatient = policy.require(session, Permission.PATIENT_READ, row.patientId) is Decision.Allowed
+                // allows(), not require(): this only decides what to show, so a "no" is not audited as a denial.
+                val canSeePatient = policy.allows(session, Permission.PATIENT_READ, row.patientId)
                 Clash(
                     appointmentId = row.id,
                     startTime = row.startTime,

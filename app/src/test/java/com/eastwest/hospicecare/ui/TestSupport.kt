@@ -1,5 +1,7 @@
 package com.eastwest.hospicecare.ui
 
+import com.eastwest.hospicecare.audit.AuditLogger
+import com.eastwest.hospicecare.audit.FakeAuditLogDao
 import com.eastwest.hospicecare.data.AppointmentRepository
 import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.data.VisitRepository
@@ -229,8 +231,13 @@ class PatientTestEnv(val clock: Clock = MutableClock()) {
     val careTeamDao = FakeCareTeamDao(staffDao)
     val kinDao = FakeNextOfKinDao()
     val patientDao = FakePatientDao(kinDao, careTeamDao)
+    val auditDao = FakeAuditLogDao(staffNames = { staffDao.rows[it]?.displayName })
+    val audit = AuditLogger(auditDao, clock)
     val sessionManager = SessionManager()
-    val policy = PolicyCheck(isOnCareTeam = { p, s -> careTeamDao.isMember(p, s) })
+    val policy = PolicyCheck(
+        isOnCareTeam = { p, s -> careTeamDao.isMember(p, s) },
+        onDenied = { actor, permission, patient -> audit.denied(actor, permission, patient) },
+    )
     val repository = PatientRepository(
         patientDao, kinDao, careTeamDao, staffDao, policy, sessionManager, clock,
     )
