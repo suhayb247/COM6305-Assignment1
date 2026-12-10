@@ -2,8 +2,10 @@ package com.eastwest.hospicecare
 
 import android.content.Context
 import com.eastwest.hospicecare.data.AppDatabase
+import com.eastwest.hospicecare.data.AppointmentRepository
 import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.data.StaffRepository
+import com.eastwest.hospicecare.data.VisitRepository
 import com.eastwest.hospicecare.domain.AuthService
 import com.eastwest.hospicecare.domain.PasswordPolicy
 import com.eastwest.hospicecare.domain.PolicyCheck
@@ -71,6 +73,28 @@ class AppContainer(context: Context) {
             staffDao = database.staffDao(),
             hasher = passwordHasher,
             passwordPolicy = passwordPolicy,
+            policy = policyCheck,
+            sessionManager = sessionManager,
+            clock = clock,
+        )
+    }
+
+    val appointmentRepository: AppointmentRepository by lazy {
+        AppointmentRepository(
+            appointmentDao = database.appointmentDao(),
+            visitDao = database.visitDao(),
+            patientDao = database.patientDao(),
+            staffDao = database.staffDao(),
+            policy = policyCheck,
+            sessionManager = sessionManager,
+            clock = clock,
+        )
+    }
+
+    val visitRepository: VisitRepository by lazy {
+        VisitRepository(
+            visitDao = database.visitDao(),
+            appointmentDao = database.appointmentDao(),
             policy = policyCheck,
             sessionManager = sessionManager,
             clock = clock,
