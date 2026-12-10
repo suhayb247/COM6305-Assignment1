@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -37,6 +38,7 @@ fun PatientListScreen(
     viewModel: PatientListViewModel,
     onOpenPatient: (String) -> Unit,
     onRegister: () -> Unit,
+    onManageStaff: () -> Unit,
 ) {
     val patients by viewModel.patients.collectAsState()
     val query by viewModel.query.collectAsState()
@@ -49,6 +51,8 @@ fun PatientListScreen(
         onOpenPatient = onOpenPatient,
         onRegister = onRegister,
         onLogout = viewModel::logout,
+        showStaff = viewModel.canManageStaff,
+        onManageStaff = onManageStaff,
     )
 }
 
@@ -62,6 +66,8 @@ fun PatientListContent(
     onOpenPatient: (String) -> Unit,
     onRegister: () -> Unit,
     onLogout: () -> Unit,
+    showStaff: Boolean = false,
+    onManageStaff: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -75,6 +81,8 @@ fun PatientListContent(
                     }
                 },
                 actions = {
+                    // Admin only (US-08). TextButton is 48dp tall and its text is its label.
+                    if (showStaff) TextButton(onClick = onManageStaff) { Text("Staff") }
                     // IconButton is 48dp by default; contentDescription is what TalkBack reads.
                     IconButton(onClick = onLogout) {
                         Icon(painterResource(R.drawable.ic_logout), contentDescription = "Log out")
