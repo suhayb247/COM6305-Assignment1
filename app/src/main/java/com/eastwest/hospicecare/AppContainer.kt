@@ -85,6 +85,7 @@ class AppContainer(context: Context) {
             visitDao = database.visitDao(),
             patientDao = database.patientDao(),
             staffDao = database.staffDao(),
+            careTeamDao = database.careTeamDao(), // booked staff must be on the patient's care team
             policy = policyCheck,
             sessionManager = sessionManager,
             clock = clock,
