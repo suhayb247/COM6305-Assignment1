@@ -14,8 +14,8 @@ import kotlinx.coroutines.flow.Flow
  * Patient table access. There is deliberately no @Delete: patients are archived
  * by changing status, never removed (US-05, LR-07).
  *
- * RBAC is not checked here. The DAO only talks to SQLite; the repository calls
- * PolicyCheck before calling any of these (R2, US-10).
+ * RBAC is not checked here. The DAO only talks to SQLite; PatientRepository calls
+ * PolicyCheck before calling any of these (US-10).
  */
 @Dao
 interface PatientDao {
@@ -38,6 +38,21 @@ interface PatientDao {
      */
     @Query("SELECT * FROM patient WHERE status = :status ORDER BY lastName, firstName")
     fun observeByStatus(status: PatientStatus = PatientStatus.ACTIVE): Flow<List<Patient>>
+
+    /**
+     * Need-to-know list (US-04): active patients whose care team includes [staffId].
+     * Used for Clinicians, Nurses and HCAs. The JOIN does the filtering inside
+     * SQLite, so other patients' rows are never even loaded into memory.
+     */
+    @Query(
+        """
+        SELECT patient.* FROM patient
+        JOIN care_team ON care_team.patientId = patient.id
+        WHERE care_team.staffId = :staffId AND patient.status = 'ACTIVE'
+        ORDER BY patient.lastName, patient.firstName
+        """,
+    )
+    fun observeActiveForStaff(staffId: String): Flow<List<Patient>>
 
     // These let the repository say which identifier is a duplicate before inserting,
     // so the form can show a clear message (US-03). The unique index is the backstop.

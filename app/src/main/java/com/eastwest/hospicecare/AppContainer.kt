@@ -3,8 +3,10 @@ package com.eastwest.hospicecare
 import android.content.Context
 import com.eastwest.hospicecare.data.AppDatabase
 import com.eastwest.hospicecare.data.PatientRepository
+import com.eastwest.hospicecare.data.StaffRepository
 import com.eastwest.hospicecare.domain.AuthService
 import com.eastwest.hospicecare.domain.PasswordPolicy
+import com.eastwest.hospicecare.domain.PolicyCheck
 import com.eastwest.hospicecare.domain.SessionManager
 import com.eastwest.hospicecare.security.PasswordHasher
 import java.time.Clock
@@ -34,16 +36,44 @@ class AppContainer(context: Context) {
 
     val passwordPolicy: PasswordPolicy by lazy { PasswordPolicy() }
 
+    // One hasher for login and account creation.
+    private val passwordHasher: PasswordHasher by lazy { PasswordHasher() }
+
     val authService: AuthService by lazy {
         AuthService(
             staffDao = database.staffDao(),
-            hasher = PasswordHasher(),
+            hasher = passwordHasher,
             policy = passwordPolicy, // one shared copy of the blocklist
             clock = clock,
         )
     }
 
+    // The RBAC matrix. It asks the care_team table whether a user is on a patient's team.
+    val policyCheck: PolicyCheck by lazy {
+        val careTeamDao = database.careTeamDao()
+        PolicyCheck(isOnCareTeam = { patientId, staffId -> careTeamDao.isMember(patientId, staffId) })
+    }
+
     val patientRepository: PatientRepository by lazy {
-        PatientRepository(database.patientDao(), database.nextOfKinDao(), clock)
+        PatientRepository(
+            patientDao = database.patientDao(),
+            nextOfKinDao = database.nextOfKinDao(),
+            careTeamDao = database.careTeamDao(),
+            staffDao = database.staffDao(),
+            policy = policyCheck,
+            sessionManager = sessionManager,
+            clock = clock,
+        )
+    }
+
+    val staffRepository: StaffRepository by lazy {
+        StaffRepository(
+            staffDao = database.staffDao(),
+            hasher = passwordHasher,
+            passwordPolicy = passwordPolicy,
+            policy = policyCheck,
+            sessionManager = sessionManager,
+            clock = clock,
+        )
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.eastwest.hospicecare.R
+import com.eastwest.hospicecare.ui.common.AccessDeniedMessage
 import com.eastwest.hospicecare.ui.common.MinTouchTarget
 import com.eastwest.hospicecare.ui.theme.HospiceCareTheme
 
@@ -37,10 +39,12 @@ fun PatientListScreen(
     viewModel: PatientListViewModel,
     onOpenPatient: (String) -> Unit,
     onRegister: () -> Unit,
+    onManageStaff: () -> Unit,
 ) {
     val patients by viewModel.patients.collectAsState()
     val query by viewModel.query.collectAsState()
     val userName by viewModel.userName.collectAsState()
+    val accessDenied by viewModel.accessDenied.collectAsState()
     PatientListContent(
         userName = userName,
         query = query,
@@ -49,6 +53,10 @@ fun PatientListScreen(
         onOpenPatient = onOpenPatient,
         onRegister = onRegister,
         onLogout = viewModel::logout,
+        showStaff = viewModel.canManageStaff,
+        onManageStaff = onManageStaff,
+        showRegister = viewModel.canRegister,
+        accessDenied = accessDenied,
     )
 }
 
@@ -62,6 +70,10 @@ fun PatientListContent(
     onOpenPatient: (String) -> Unit,
     onRegister: () -> Unit,
     onLogout: () -> Unit,
+    showStaff: Boolean = false,
+    onManageStaff: () -> Unit = {},
+    showRegister: Boolean = true,
+    accessDenied: Boolean = false,
 ) {
     Scaffold(
         topBar = {
@@ -75,6 +87,8 @@ fun PatientListContent(
                     }
                 },
                 actions = {
+                    // Admin only (US-08). TextButton is 48dp tall and its text is its label.
+                    if (showStaff) TextButton(onClick = onManageStaff) { Text("Staff") }
                     // IconButton is 48dp by default; contentDescription is what TalkBack reads.
                     IconButton(onClick = onLogout) {
                         Icon(painterResource(R.drawable.ic_logout), contentDescription = "Log out")
@@ -83,14 +97,21 @@ fun PatientListContent(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onRegister,
-                // The visible text labels the button, so the icon is decorative (null).
-                icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-                text = { Text("Register patient") },
-            )
+            // Hidden for roles that cannot register; the repository refuses them anyway.
+            if (showRegister) {
+                ExtendedFloatingActionButton(
+                    onClick = onRegister,
+                    // The visible text labels the button, so the icon is decorative (null).
+                    icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                    text = { Text("Register patient") },
+                )
+            }
         },
     ) { padding ->
+        if (accessDenied) {
+            AccessDeniedMessage(Modifier.padding(padding))
+            return@Scaffold
+        }
         Column(Modifier.fillMaxSize().padding(padding)) {
             OutlinedTextField(
                 value = query,
@@ -102,7 +123,7 @@ fun PatientListContent(
             )
             if (patients.isEmpty()) {
                 Text(
-                    if (query.isBlank()) "No active patients yet." else "No patients match \"$query\".",
+                    if (query.isBlank()) "No active patients to show. Care staff see only patients on their care team." else "No patients match \"$query\".",
                     modifier = Modifier.padding(16.dp),
                 )
             } else {

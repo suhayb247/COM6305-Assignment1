@@ -30,6 +30,10 @@ import com.eastwest.hospicecare.ui.patients.PatientListScreen
 import com.eastwest.hospicecare.ui.patients.PatientListViewModel
 import com.eastwest.hospicecare.ui.setup.FirstRunSetupScreen
 import com.eastwest.hospicecare.ui.setup.FirstRunSetupViewModel
+import com.eastwest.hospicecare.ui.staff.StaffFormScreen
+import com.eastwest.hospicecare.ui.staff.StaffFormViewModel
+import com.eastwest.hospicecare.ui.staff.StaffListScreen
+import com.eastwest.hospicecare.ui.staff.StaffListViewModel
 
 /** Route names. Patient IDs are UUIDs, so they are safe to put in a route. */
 object Routes {
@@ -39,12 +43,14 @@ object Routes {
     const val PATIENTS = "patients"
     const val PATIENT_DETAIL = "patient/{id}"
     const val PATIENT_FORM = "patientForm?id={id}"
+    const val STAFF = "staff"
+    const val STAFF_FORM = "staffForm"
 
     fun patientDetail(id: String) = "patient/$id"
     fun patientForm(id: String? = null) = if (id == null) "patientForm" else "patientForm?id=$id"
 
-    /** Screens that show patient data and so need someone logged in. */
-    val protectedRoutes = setOf(PATIENTS, PATIENT_DETAIL, PATIENT_FORM)
+    /** Screens that show patient or staff data and so need someone logged in. */
+    val protectedRoutes = setOf(PATIENTS, PATIENT_DETAIL, PATIENT_FORM, STAFF, STAFF_FORM)
 }
 
 /**
@@ -111,13 +117,44 @@ fun AppNavHost(container: AppContainer, navController: NavHostController = remem
         composable(Routes.PATIENTS) {
             val vm: PatientListViewModel = viewModel(
                 factory = viewModelFactory {
-                    initializer { PatientListViewModel(container.patientRepository, container.sessionManager) }
+                    initializer {
+                        PatientListViewModel(container.patientRepository, container.sessionManager, container.policyCheck)
+                    }
                 },
             )
             PatientListScreen(
                 viewModel = vm,
                 onOpenPatient = { navController.navigate(Routes.patientDetail(it)) },
                 onRegister = { navController.navigate(Routes.patientForm()) },
+                onManageStaff = { navController.navigate(Routes.STAFF) },
+            )
+        }
+
+        // Staff management (US-08, US-09). Only shown to Admins, but if anyone else
+        // reaches it, StaffRepository refuses and the screen shows "no access".
+        composable(Routes.STAFF) {
+            val vm: StaffListViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer { StaffListViewModel(container.staffRepository, container.sessionManager) }
+                },
+            )
+            StaffListScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                onAddStaff = { navController.navigate(Routes.STAFF_FORM) },
+            )
+        }
+
+        composable(Routes.STAFF_FORM) {
+            val vm: StaffFormViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer { StaffFormViewModel(container.staffRepository, container.passwordPolicy) }
+                },
+            )
+            StaffFormScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                onCreated = { navController.popBackStack() }, // back to the list, which updates itself
             )
         }
 
@@ -127,7 +164,11 @@ fun AppNavHost(container: AppContainer, navController: NavHostController = remem
         ) { backStackEntry ->
             val id = backStackEntry.arguments?.getString("id").orEmpty()
             val vm: PatientDetailViewModel = viewModel(
-                factory = viewModelFactory { initializer { PatientDetailViewModel(container.patientRepository, id) } },
+                factory = viewModelFactory {
+                    initializer {
+                        PatientDetailViewModel(container.patientRepository, id, container.policyCheck, container.sessionManager)
+                    }
+                },
             )
             PatientDetailScreen(
                 viewModel = vm,
@@ -150,7 +191,11 @@ fun AppNavHost(container: AppContainer, navController: NavHostController = remem
             val id = backStackEntry.arguments?.getString("id")
             val vm: PatientFormViewModel = viewModel(
                 factory = viewModelFactory {
-                    initializer { PatientFormViewModel(container.patientRepository, container.clock, id) }
+                    initializer {
+                        PatientFormViewModel(
+                            container.patientRepository, container.clock, id, container.policyCheck, container.sessionManager,
+                        )
+                    }
                 },
             )
             PatientFormScreen(

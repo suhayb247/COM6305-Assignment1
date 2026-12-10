@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import com.eastwest.hospicecare.data.dao.CareTeamDao
 import com.eastwest.hospicecare.data.dao.NextOfKinDao
 import com.eastwest.hospicecare.data.dao.PatientDao
 import com.eastwest.hospicecare.data.dao.StaffDao
+import com.eastwest.hospicecare.data.entity.CareTeam
 import com.eastwest.hospicecare.data.entity.NextOfKin
 import com.eastwest.hospicecare.data.entity.Patient
 import com.eastwest.hospicecare.data.entity.Staff
@@ -20,14 +22,15 @@ import com.eastwest.hospicecare.data.entity.Staff
  * migration.
  */
 @Database(
-    entities = [Staff::class, Patient::class, NextOfKin::class],
-    version = 1,
+    entities = [Staff::class, Patient::class, NextOfKin::class, CareTeam::class],
+    version = 2, // 2: care_team table (US-04, R2). See Migrations.kt.
     exportSchema = true, // writes app/schemas/<version>.json (see app/build.gradle.kts)
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun staffDao(): StaffDao
     abstract fun patientDao(): PatientDao
     abstract fun nextOfKinDao(): NextOfKinDao
+    abstract fun careTeamDao(): CareTeamDao
 
     companion object {
         private const val DB_NAME = "hospicecare.db"
@@ -42,6 +45,7 @@ abstract class AppDatabase : RoomDatabase() {
          */
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DB_NAME)
+                .addMigrations(MIGRATION_1_2) // upgrades an R1 install without losing data
                 .build()
     }
 }

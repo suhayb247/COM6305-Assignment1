@@ -1,6 +1,7 @@
 package com.eastwest.hospicecare.ui
 
 import com.eastwest.hospicecare.data.PatientRepository
+import com.eastwest.hospicecare.data.entity.Role
 import com.eastwest.hospicecare.domain.MutableClock
 import com.eastwest.hospicecare.ui.patients.PatientField
 import com.eastwest.hospicecare.ui.patients.PatientFormViewModel
@@ -26,6 +27,7 @@ class PatientFormViewModelTest {
     private lateinit var kinDao: FakeNextOfKinDao
     private lateinit var patientDao: FakePatientDao
     private lateinit var repository: PatientRepository
+    private lateinit var env: PatientTestEnv
 
     private val valid = mapOf(
         PatientField.FIRST_NAME to "Ada",
@@ -43,12 +45,15 @@ class PatientFormViewModelTest {
 
     @Before
     fun setUp() {
-        kinDao = FakeNextOfKinDao()
-        patientDao = FakePatientDao(kinDao)
-        repository = PatientRepository(patientDao, kinDao, clock)
+        env = PatientTestEnv(clock)
+        env.loginAs(Role.RECEPTIONIST) // registers and edits patients (RBAC matrix)
+        kinDao = env.kinDao
+        patientDao = env.patientDao
+        repository = env.repository
     }
 
-    private fun newForm(id: String? = null) = PatientFormViewModel(repository, clock, id)
+    private fun newForm(id: String? = null) =
+        PatientFormViewModel(repository, clock, id, env.policy, env.sessionManager)
 
     private fun PatientFormViewModel.fill(values: Map<PatientField, String>) =
         values.forEach { (field, value) -> onChange(field, value) }

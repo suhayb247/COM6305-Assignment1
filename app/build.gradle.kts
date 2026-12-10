@@ -36,6 +36,10 @@ android {
     buildFeatures {
         compose = true
     }
+    // MigrationTestHelper reads the exported schema JSON files from the test APK's assets.
+    sourceSets {
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
 }
 
 // Room writes a JSON copy of each schema version to app/schemas/. It is committed to git
@@ -74,6 +78,9 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
+    // Test-only (not in the APK): MigrationTestHelper builds a real v1 database on a
+    // device, runs MIGRATION_1_2 and checks the result matches schemas/2.json.
+    androidTestImplementation(libs.androidx.room.testing)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
