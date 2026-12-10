@@ -19,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.eastwest.hospicecare.domain.testSessionManager
 import com.eastwest.hospicecare.audit.AuditLogger
 import com.eastwest.hospicecare.audit.FakeAuditLogDao
 
@@ -31,7 +32,7 @@ class StaffFormViewModelTest {
     private val dao = FakeStaffDao()
     private val clock = MutableClock()
     private val hasher = PasswordHasher(iterations = 1_000)
-    private val sessions = SessionManager()
+    private val sessions = testSessionManager()
     private val repo = StaffRepository(
         dao, hasher, PasswordPolicy(), PolicyCheck({ _, _ -> false }), sessions, clock, AuditLogger(FakeAuditLogDao(), clock),
     )

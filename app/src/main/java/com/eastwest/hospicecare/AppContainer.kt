@@ -1,6 +1,7 @@
 package com.eastwest.hospicecare
 
 import android.content.Context
+import android.os.SystemClock
 import com.eastwest.hospicecare.audit.AuditLogger
 import com.eastwest.hospicecare.data.AppDatabase
 import com.eastwest.hospicecare.data.AppointmentRepository
@@ -12,6 +13,10 @@ import com.eastwest.hospicecare.domain.PasswordPolicy
 import com.eastwest.hospicecare.domain.PolicyCheck
 import com.eastwest.hospicecare.domain.SessionManager
 import com.eastwest.hospicecare.security.PasswordHasher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.time.Clock
 
 /**
@@ -35,7 +40,28 @@ class AppContainer(context: Context) {
 
     private val database: AppDatabase by lazy { AppDatabase.build(appContext) }
 
-    val sessionManager = SessionManager()
+    /**
+     * Work that must outlive any one screen: the inactivity watcher and the audit
+     * rows written as a session ends. SupervisorJob: one failed job does not
+     * cancel the others. Main.immediate: the watcher reads state that taps write
+     * on the main thread; the database calls move off it by themselves (Room).
+     */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    // The append-only audit trail (US-18). Everything that changes data, and every denial, writes here.
+    val auditLogger: AuditLogger by lazy { AuditLogger(database.auditLogDao(), clock) }
+
+    // In memory only (US-07). elapsedRealtime: counts during sleep, and the user cannot change it.
+    val sessionManager = SessionManager(
+        audit = auditLogger,
+        scope = appScope,
+        now = SystemClock::elapsedRealtime,
+    )
+
+    init {
+        // One watcher for the life of the process: ends a session after 5 idle minutes (SR-04).
+        appScope.launch { sessionManager.watchInactivity() }
+    }
 
     val passwordPolicy: PasswordPolicy by lazy { PasswordPolicy() }
 
@@ -51,9 +77,6 @@ class AppContainer(context: Context) {
             audit = auditLogger,
         )
     }
-
-    // The append-only audit trail (US-18). Everything that changes data, and every denial, writes here.
-    val auditLogger: AuditLogger by lazy { AuditLogger(database.auditLogDao(), clock) }
 
     // The RBAC matrix. It asks the care_team table whether a user is on a patient's team,
     // and reports every denial to the audit trail.

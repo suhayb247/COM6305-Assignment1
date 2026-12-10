@@ -81,8 +81,8 @@ class PatientListViewModel(
         _query.value = value
     }
 
-    /** Logout: ending the session makes navigation clear the back stack (see AppNavHost). */
-    fun logout() = sessionManager.end()
+    /** Logout: ending the session makes navigation clear the back stack (see AppNavHost). Audited. */
+    fun logout() = sessionManager.logout()
 
     private fun Patient.matches(query: String): Boolean {
         val q = query.trim()

@@ -20,6 +20,8 @@ data class LoginUiState(
     val password: String = "",
     val busy: Boolean = false,
     val error: String? = null,
+    /** Neutral information, e.g. "Session timed out". Not an error, and names nobody. */
+    val notice: String? = null,
     val loggedIn: Boolean = false,
 ) {
     val canSubmit: Boolean get() = username.isNotBlank() && password.isNotEmpty() && !busy
@@ -39,7 +41,11 @@ class LoginViewModel(
     private val cpuDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(LoginUiState())
+    // US-07: after a timeout, the Login screen says why, once. The message says nothing
+    // about who was logged in or what was on screen, since the next person may read it.
+    private val _state = MutableStateFlow(
+        LoginUiState(notice = if (sessionManager.consumeTimedOutNotice()) SESSION_TIMED_OUT else null),
+    )
     val state: StateFlow<LoginUiState> = _state.asStateFlow()
 
     fun onUsernameChange(value: String) = _state.update { it.copy(username = value, error = null) }
@@ -84,5 +90,6 @@ class LoginViewModel(
     companion object {
         const val INVALID_CREDENTIALS = "Username or password incorrect"
         const val DISABLED = "This account has been disabled. Contact an administrator."
+        const val SESSION_TIMED_OUT = "Session timed out. Please log in again."
     }
 }

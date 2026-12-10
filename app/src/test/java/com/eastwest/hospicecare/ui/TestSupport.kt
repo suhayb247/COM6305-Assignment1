@@ -26,6 +26,7 @@ import com.eastwest.hospicecare.domain.FakeStaffDao
 import com.eastwest.hospicecare.domain.MutableClock
 import com.eastwest.hospicecare.domain.PolicyCheck
 import com.eastwest.hospicecare.domain.SessionManager
+import com.eastwest.hospicecare.domain.testSessionManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -233,7 +234,7 @@ class PatientTestEnv(val clock: Clock = MutableClock()) {
     val patientDao = FakePatientDao(kinDao, careTeamDao)
     val auditDao = FakeAuditLogDao(staffNames = { staffDao.rows[it]?.displayName })
     val audit = AuditLogger(auditDao, clock)
-    val sessionManager = SessionManager()
+    val sessionManager = testSessionManager(audit)
     val policy = PolicyCheck(
         isOnCareTeam = { p, s -> careTeamDao.isMember(p, s) },
         onDenied = { actor, permission, patient -> audit.denied(actor, permission, patient) },
