@@ -48,6 +48,7 @@ class AppContainer(context: Context) {
             hasher = passwordHasher,
             policy = passwordPolicy, // one shared copy of the blocklist
             clock = clock,
+            audit = auditLogger,
         )
     }
 

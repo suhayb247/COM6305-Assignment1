@@ -21,6 +21,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.eastwest.hospicecare.audit.AuditLogger
+import com.eastwest.hospicecare.audit.FakeAuditLogDao
 
 /** US-01, US-02 (UI side), first-run setup, and logout clearing the session. */
 class SessionAndLoginViewModelTest {
@@ -36,7 +38,7 @@ class SessionAndLoginViewModelTest {
     @Before
     fun setUp() {
         staffDao = FakeStaffDao()
-        auth = AuthService(staffDao, PasswordHasher(iterations = 1_000), PasswordPolicy(), clock)
+        auth = AuthService(staffDao, PasswordHasher(iterations = 1_000), PasswordPolicy(), clock, AuditLogger(FakeAuditLogDao(), clock))
         session = SessionManager()
         runBlocking {
             val r = auth.createInitialAdmin("admin.test", "admin@example.org", "Test Admin", password.toCharArray())
@@ -146,7 +148,7 @@ class SessionAndLoginViewModelTest {
     @Test
     fun setup_onAFreshInstall_createsTheAdministrator() {
         val freshDao = FakeStaffDao()
-        val freshAuth = AuthService(freshDao, PasswordHasher(iterations = 1_000), PasswordPolicy(), clock)
+        val freshAuth = AuthService(freshDao, PasswordHasher(iterations = 1_000), PasswordPolicy(), clock, AuditLogger(FakeAuditLogDao(), clock))
         val vm = FirstRunSetupViewModel(freshAuth, PasswordPolicy(), mainRule.dispatcher)
         mapOf(
             SetupField.USERNAME to "a.admin",
