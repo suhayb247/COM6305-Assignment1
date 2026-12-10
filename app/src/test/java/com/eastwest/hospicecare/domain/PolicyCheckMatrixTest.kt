@@ -8,7 +8,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
 /**
- * Every Role x Permission pair (5 x 16 = 80 cases) checked against the RBAC
+ * Every Role x Permission pair (5 x 20 = 100 cases) checked against the RBAC
  * matrix (04-rbac-matrix.md, US-10).
  *
  * The expected values are typed out again here as a grid, read straight from the
@@ -35,7 +35,11 @@ class PolicyCheckMatrixTest(
             CARE_TEAM_READ          A    T    T    T    A
             CARE_TEAM_MANAGE        A    T    -    -    -
             STAFF_MANAGE            A    -    -    -    -
+            APPOINTMENT_READ        A    T    T    O    A
             APPOINTMENT_MANAGE      -    T    T    -    A
+            APPOINTMENT_CANCEL      -    -    -    -    A
+            VISIT_READ              -    T    T    O    -
+            VISIT_TIME_READ         A    -    -    -    A
             VISIT_RECORD            -    T    T    O    -
             OBSERVATION_CREATE      -    T    T    T    -
             CARE_NOTE_WRITE         -    T    T    -    -
