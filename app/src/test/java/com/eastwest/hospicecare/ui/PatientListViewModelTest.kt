@@ -36,7 +36,7 @@ class PatientListViewModelTest {
         kinDao = env.kinDao
         patientDao = env.patientDao
         repository = env.repository
-        vm = PatientListViewModel(repository, env.sessionManager)
+        vm = PatientListViewModel(repository, env.sessionManager, env.policy)
     }
 
     private suspend fun register(first: String, last: String, nhs: String): String {

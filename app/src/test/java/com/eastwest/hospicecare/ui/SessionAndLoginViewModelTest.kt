@@ -111,7 +111,8 @@ class SessionAndLoginViewModelTest {
         loginVm().attempt("admin.test", password)
         assertNotNullSession()
 
-        PatientListViewModel(PatientTestEnv(clock).repository, session).logout()
+        val env = PatientTestEnv(clock)
+        PatientListViewModel(env.repository, session, env.policy).logout()
 
         // Navigation watches this value: null clears the back stack and shows Login.
         assertNull(session.current.value)

@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.data.entity.Patient
+import com.eastwest.hospicecare.domain.Permission
+import com.eastwest.hospicecare.domain.PolicyCheck
 import com.eastwest.hospicecare.domain.SessionManager
 import com.eastwest.hospicecare.ui.common.formatEpochDay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +27,18 @@ data class PatientListItem(
 class PatientListViewModel(
     repository: PatientRepository,
     private val sessionManager: SessionManager,
+    private val policy: PolicyCheck,
 ) : ViewModel() {
+
+    /**
+     * Role-aware navigation: hide what this role cannot do. This is convenience
+     * only; the repositories still check every call (US-10).
+     */
+    private fun can(permission: Permission): Boolean =
+        sessionManager.current.value?.let { policy.scopeFor(it.role, permission) } != null
+
+    /** Admin only: shows the "Staff" button (US-08). */
+    val canManageStaff: Boolean get() = can(Permission.STAFF_MANAGE)
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
