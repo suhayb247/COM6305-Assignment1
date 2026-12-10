@@ -1,10 +1,13 @@
 package com.eastwest.hospicecare.data
 
 import android.database.sqlite.SQLiteConstraintException
+import com.eastwest.hospicecare.audit.AuditAction
+import com.eastwest.hospicecare.audit.AuditLogger
 import com.eastwest.hospicecare.data.dao.CareTeamDao
 import com.eastwest.hospicecare.data.dao.NextOfKinDao
 import com.eastwest.hospicecare.data.dao.PatientDao
 import com.eastwest.hospicecare.data.dao.StaffDao
+import com.eastwest.hospicecare.data.entity.AuditEntityType
 import com.eastwest.hospicecare.data.entity.CareTeam
 import com.eastwest.hospicecare.data.entity.CareTeamMember
 import com.eastwest.hospicecare.data.entity.NextOfKin
@@ -64,6 +67,10 @@ sealed interface SaveResult {
  * outside their team gets the same denial whether or not that patient exists.
  *
  * There is no delete function for patients, by design: they are archived (US-05).
+ *
+ * Audit (US-18): each successful create, update, archive and care-team change
+ * writes one row with the patient's ID only. A refused call is audited by
+ * PolicyCheck instead.
  */
 class PatientRepository(
     private val patientDao: PatientDao,
@@ -73,6 +80,7 @@ class PatientRepository(
     private val policy: PolicyCheck,
     private val sessionManager: SessionManager,
     private val clock: Clock,
+    private val auditLogger: AuditLogger,
     private val random: SecureRandom = SecureRandom(),
 ) {
 
@@ -81,6 +89,10 @@ class PatientRepository(
 
     private suspend fun requirePermission(permission: Permission, patientId: String? = null) =
         policy.require(session, permission, patientId).orThrow()
+
+    /** One SUCCESS row for the logged-in user. Called only after the change is saved. */
+    private suspend fun audit(action: AuditAction, entityType: AuditEntityType, entityId: String) =
+        auditLogger.record(session?.staffId, action, entityType = entityType, entityId = entityId)
 
     /**
      * Active patients the user may see; archived ones are hidden (US-05).
@@ -140,6 +152,7 @@ class PatientRepository(
         )
         return try {
             patientDao.insertWithNextOfKin(patient, kin)
+            audit(AuditAction.PATIENT_CREATE, AuditEntityType.PATIENT, patient.id)
             SaveResult.Saved(patient.id)
         } catch (e: SQLiteConstraintException) {
             // Backstop: the unique index caught a duplicate the check above missed
@@ -195,6 +208,7 @@ class PatientRepository(
                         nextOfKin.relationship.trim(), nextOfKin.phone.trim()),
                 )
             }
+            audit(AuditAction.PATIENT_UPDATE, AuditEntityType.PATIENT, patientId)
             SaveResult.Saved(patientId)
         } catch (e: SQLiteConstraintException) {
             SaveResult.DuplicateNhsNumber
@@ -207,6 +221,7 @@ class PatientRepository(
         require(status != PatientStatus.ACTIVE) { "Archive needs DISCHARGED or DECEASED" }
         val patient = patientDao.findById(patientId) ?: return
         patientDao.update(patient.copy(status = status, updatedAt = clock.millis()))
+        audit(AuditAction.PATIENT_ARCHIVE, AuditEntityType.PATIENT, patientId)
     }
 
     // ---- Care team (US-04) ------------------------------------------------------
@@ -235,12 +250,14 @@ class PatientRepository(
             "Only active Clinicians, Nurses and HCAs can join a care team"
         }
         careTeamDao.insert(CareTeam(patientId, staffId))
+        audit(AuditAction.CARE_TEAM_ADD, AuditEntityType.CARE_TEAM, AuditLogger.careTeamId(patientId, staffId))
     }
 
     /** Removes the assignment only; the staff member and patient records are untouched. */
     suspend fun removeFromCareTeam(patientId: String, staffId: String) {
         requirePermission(Permission.CARE_TEAM_MANAGE, patientId)
         careTeamDao.remove(patientId, staffId)
+        audit(AuditAction.CARE_TEAM_REMOVE, AuditEntityType.CARE_TEAM, AuditLogger.careTeamId(patientId, staffId))
     }
 
     // Stored without spaces, so "999 000 0018" and "9990000018" count as the same number.

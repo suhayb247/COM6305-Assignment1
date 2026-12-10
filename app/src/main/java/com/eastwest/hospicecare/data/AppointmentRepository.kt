@@ -1,5 +1,7 @@
 package com.eastwest.hospicecare.data
 
+import com.eastwest.hospicecare.audit.AuditAction
+import com.eastwest.hospicecare.audit.AuditLogger
 import com.eastwest.hospicecare.data.dao.AppointmentDao
 import com.eastwest.hospicecare.data.dao.CareTeamDao
 import com.eastwest.hospicecare.data.dao.PatientDao
@@ -9,6 +11,7 @@ import com.eastwest.hospicecare.data.entity.Appointment
 import com.eastwest.hospicecare.data.entity.AppointmentRow
 import com.eastwest.hospicecare.data.entity.AppointmentStatus
 import com.eastwest.hospicecare.data.entity.AppointmentType
+import com.eastwest.hospicecare.data.entity.AuditEntityType
 import com.eastwest.hospicecare.data.entity.CareTeamMember
 import com.eastwest.hospicecare.data.entity.PatientStatus
 import com.eastwest.hospicecare.domain.AccessDeniedException
@@ -81,6 +84,10 @@ sealed interface BookingResult {
  * one the user may not see, so IDs cannot be probed.
  *
  * Nothing is deleted: cancel is a status change.
+ *
+ * Audit (US-18): book, reschedule and cancel each write one row with the
+ * appointment's ID, after the change is saved. Rejected bookings (rules,
+ * clashes) change nothing and write nothing.
  */
 class AppointmentRepository(
     private val appointmentDao: AppointmentDao,
@@ -91,6 +98,7 @@ class AppointmentRepository(
     private val policy: PolicyCheck,
     private val sessionManager: SessionManager,
     private val clock: Clock,
+    private val auditLogger: AuditLogger,
     private val conflictChecker: ConflictChecker = ConflictChecker { slot, excludeId ->
         appointmentDao.findClashes(slot.staffId, slot.patientId, slot.start, slot.end, excludeId)
     },
@@ -100,6 +108,10 @@ class AppointmentRepository(
 
     private suspend fun requirePermission(permission: Permission, patientId: String? = null, ownerStaffId: String? = null) =
         policy.require(session, permission, patientId, ownerStaffId).orThrow()
+
+    private suspend fun audit(action: AuditAction, appointmentId: String) = auditLogger.record(
+        session?.staffId, action, entityType = AuditEntityType.APPOINTMENT, entityId = appointmentId,
+    )
 
     /** Loads an appointment the user is about to act on; missing looks the same as denied. */
     private suspend fun load(id: String): Appointment =
@@ -157,6 +169,7 @@ class AppointmentRepository(
             updatedAt = now,
         )
         appointmentDao.insert(appointment)
+        audit(AuditAction.APPOINTMENT_BOOK, appointment.id)
         return BookingResult.Saved(appointment.id)
     }
 
@@ -187,6 +200,7 @@ class AppointmentRepository(
                 updatedAt = now, // id, status, createdBy and createdAt never change here
             ),
         )
+        audit(AuditAction.APPOINTMENT_RESCHEDULE, id)
         return BookingResult.Saved(id)
     }
 
@@ -202,6 +216,7 @@ class AppointmentRepository(
             return BookingResult.NotEditable
         }
         appointmentDao.update(existing.copy(status = AppointmentStatus.CANCELLED, updatedAt = clock.millis()))
+        audit(AuditAction.APPOINTMENT_CANCEL, id)
         return BookingResult.Saved(id)
     }
 

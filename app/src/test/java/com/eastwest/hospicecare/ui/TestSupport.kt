@@ -239,14 +239,14 @@ class PatientTestEnv(val clock: Clock = MutableClock()) {
         onDenied = { actor, permission, patient -> audit.denied(actor, permission, patient) },
     )
     val repository = PatientRepository(
-        patientDao, kinDao, careTeamDao, staffDao, policy, sessionManager, clock,
+        patientDao, kinDao, careTeamDao, staffDao, policy, sessionManager, clock, audit,
     )
     val appointmentDao = FakeAppointmentDao(patientDao, staffDao, careTeamDao)
     val visitDao = FakeVisitDao(appointmentDao)
     val appointments = AppointmentRepository(
-        appointmentDao, visitDao, patientDao, staffDao, careTeamDao, policy, sessionManager, clock,
+        appointmentDao, visitDao, patientDao, staffDao, careTeamDao, policy, sessionManager, clock, audit,
     )
-    val visits = VisitRepository(visitDao, appointmentDao, policy, sessionManager, clock)
+    val visits = VisitRepository(visitDao, appointmentDao, policy, sessionManager, clock, audit)
 
     /** Adds the account (if new) and makes it the logged-in user. */
     fun loginAs(role: Role, id: String = role.name.lowercase()): Staff {

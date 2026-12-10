@@ -73,6 +73,7 @@ class AppContainer(context: Context) {
             policy = policyCheck,
             sessionManager = sessionManager,
             clock = clock,
+            auditLogger = auditLogger,
         )
     }
 
@@ -84,6 +85,7 @@ class AppContainer(context: Context) {
             policy = policyCheck,
             sessionManager = sessionManager,
             clock = clock,
+            auditLogger = auditLogger,
         )
     }
 
@@ -97,6 +99,7 @@ class AppContainer(context: Context) {
             policy = policyCheck,
             sessionManager = sessionManager,
             clock = clock,
+            auditLogger = auditLogger,
         )
     }
 
@@ -107,6 +110,7 @@ class AppContainer(context: Context) {
             policy = policyCheck,
             sessionManager = sessionManager,
             clock = clock,
+            auditLogger = auditLogger,
         )
     }
 }
