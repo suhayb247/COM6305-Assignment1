@@ -7,6 +7,8 @@ import androidx.room.Query
 import androidx.room.Update
 import com.eastwest.hospicecare.data.entity.CareTeamMember
 import com.eastwest.hospicecare.data.entity.Staff
+import com.eastwest.hospicecare.data.entity.StaffSummary
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Staff table access. Every query binds values with :name placeholders, which
@@ -33,6 +35,14 @@ interface StaffDao {
     // The column's NOCASE collation makes this match regardless of letter case (US-01).
     @Query("SELECT * FROM staff WHERE username = :username LIMIT 1")
     suspend fun findByUsername(username: String): Staff?
+
+    // NOCASE collation again: "A@Example.org" and "a@example.org" are the same email.
+    @Query("SELECT * FROM staff WHERE email = :email LIMIT 1")
+    suspend fun findByEmail(email: String): Staff?
+
+    /** Every account, for the Admin's staff list. Live, so disabling updates the list. */
+    @Query("SELECT id, username, displayName, role, status FROM staff ORDER BY displayName")
+    fun observeSummaries(): Flow<List<StaffSummary>>
 
     // Used once on first launch to decide whether to seed the synthetic admin account.
     @Query("SELECT COUNT(*) FROM staff")
