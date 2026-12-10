@@ -3,6 +3,7 @@ package com.eastwest.hospicecare.ui.staff
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eastwest.hospicecare.data.StaffRepository
+import com.eastwest.hospicecare.data.StatusChangeResult
 import com.eastwest.hospicecare.data.entity.StaffSummary
 import com.eastwest.hospicecare.domain.AccessDeniedException
 import com.eastwest.hospicecare.domain.SessionManager
@@ -39,5 +40,25 @@ class StaffListViewModel(
                 _state.update { it.copy(loading = false, accessDenied = true) }
             }
         }
+    }
+
+    /**
+     * Disable a leaver, or re-enable an account (US-09). The list updates by itself
+     * because it observes the table. Self-disable is refused by the repository;
+     * the screen also hides the button on the Admin's own row.
+     */
+    fun setDisabled(staffId: String, disabled: Boolean) = viewModelScope.launch {
+        val result = try {
+            repository.setDisabled(staffId, disabled)
+        } catch (e: AccessDeniedException) {
+            _state.update { it.copy(accessDenied = true) }
+            return@launch
+        }
+        val message = when (result) {
+            StatusChangeResult.Done -> if (disabled) "Account disabled" else "Account enabled"
+            StatusChangeResult.CannotDisableSelf -> "You cannot disable your own account"
+            StatusChangeResult.NotFound -> "Account not found"
+        }
+        _state.update { it.copy(message = message) }
     }
 }
