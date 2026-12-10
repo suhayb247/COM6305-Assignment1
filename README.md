@@ -9,10 +9,10 @@ An offline-first Android app (Kotlin, Jetpack Compose, Room + SQLCipher) for aut
 ## Releases
 | Release | Focus | Status |
 |---|---|---|
-| R0 | Requirements and secure design | In progress |
-| R1 | Patient registration and basic security | Planned |
-| R2 | Appointments and core security | Planned |
-| R3 | Care records and advanced functionality | Planned |
+| R0 | Requirements and secure design | Done |
+| R1 | Patient registration and basic security | Done |
+| R2 | Appointments and core security | Done |
+| R3 | Care records and advanced functionality | In progress |
 | R4 | Advanced security and assurance | Planned |
 
 ## Documentation
