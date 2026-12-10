@@ -81,6 +81,12 @@ dependencies {
     // Test-only (not in the APK): MigrationTestHelper builds a real v1 database on a
     // device, runs MIGRATION_1_2 and checks the result matches schemas/2.json.
     androidTestImplementation(libs.androidx.room.testing)
+    // Debug-only, for the migration test: room-testing reads schemas/2.json with
+    // kotlinx-serialization-json 1.8.1, but androidx.savedstate brings core 1.7.3.
+    // Instrumented tests run inside the debug app, and AGP pins the androidTest
+    // classpath to the app's versions, so the alignment must be on the debug app.
+    // The BOM only sets versions; release still resolves 1.7.3.
+    debugImplementation(platform(libs.kotlinx.serialization.bom))
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
