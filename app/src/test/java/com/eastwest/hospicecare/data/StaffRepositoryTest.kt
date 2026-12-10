@@ -29,7 +29,7 @@ class StaffRepositoryTest {
     private val clock = MutableClock()
     private val hasher = PasswordHasher(iterations = 1_000) // fast for tests
     private val sessions = SessionManager()
-    private val auth = AuthService(dao, hasher, PasswordPolicy(), clock)
+    private val auth = AuthService(dao, hasher, PasswordPolicy(), clock, AuditLogger(FakeAuditLogDao(), clock))
     private val repo = StaffRepository(
         dao, hasher, PasswordPolicy(), PolicyCheck(isOnCareTeam = { _, _ -> false }), sessions, clock,
         AuditLogger(FakeAuditLogDao(), clock),

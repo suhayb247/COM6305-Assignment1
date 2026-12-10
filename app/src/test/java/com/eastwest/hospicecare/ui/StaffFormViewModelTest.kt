@@ -38,7 +38,7 @@ class StaffFormViewModelTest {
 
     @Before
     fun setUp() = runBlocking {
-        val auth = AuthService(dao, hasher, PasswordPolicy(), clock)
+        val auth = AuthService(dao, hasher, PasswordPolicy(), clock, AuditLogger(FakeAuditLogDao(), clock))
         val result = auth.createInitialAdmin("admin.test", "admin@example.org", "Test Admin", password.toCharArray())
         sessions.start((result as BootstrapResult.Created).staff)
     }
