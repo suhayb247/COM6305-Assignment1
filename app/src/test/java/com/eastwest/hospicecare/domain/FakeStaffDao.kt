@@ -1,7 +1,10 @@
 package com.eastwest.hospicecare.domain
 
 import com.eastwest.hospicecare.data.dao.StaffDao
+import com.eastwest.hospicecare.data.entity.CareTeamMember
+import com.eastwest.hospicecare.data.entity.Role
 import com.eastwest.hospicecare.data.entity.Staff
+import com.eastwest.hospicecare.data.entity.StaffStatus
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -30,6 +33,12 @@ class FakeStaffDao : StaffDao {
         rows.values.firstOrNull { it.username.equals(username, ignoreCase = true) }
 
     override suspend fun count(): Int = rows.size
+
+    override suspend fun findAssignable(): List<CareTeamMember> =
+        rows.values
+            .filter { it.status == StaffStatus.ACTIVE && it.role in setOf(Role.CLINICIAN, Role.NURSE, Role.HCA) }
+            .sortedBy { it.displayName }
+            .map { CareTeamMember(it.id, it.displayName, it.role) }
 }
 
 /** A Clock the test can move forward, for testing the 15-minute lock without waiting. */

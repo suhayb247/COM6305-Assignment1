@@ -4,9 +4,9 @@ import com.eastwest.hospicecare.data.NextOfKinDetails
 import com.eastwest.hospicecare.data.PatientDetails
 import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.data.SaveResult
+import com.eastwest.hospicecare.data.entity.Role
 import com.eastwest.hospicecare.data.entity.PatientStatus
 import com.eastwest.hospicecare.domain.MutableClock
-import com.eastwest.hospicecare.domain.SessionManager
 import com.eastwest.hospicecare.ui.patients.PatientDetailViewModel
 import com.eastwest.hospicecare.ui.patients.PatientListViewModel
 import kotlinx.coroutines.launch
@@ -31,10 +31,12 @@ class PatientListViewModelTest {
 
     @Before
     fun setUp() {
-        kinDao = FakeNextOfKinDao()
-        patientDao = FakePatientDao(kinDao)
-        repository = PatientRepository(patientDao, kinDao, clock)
-        vm = PatientListViewModel(repository, SessionManager())
+        val env = PatientTestEnv(clock)
+        env.loginAs(Role.RECEPTIONIST) // sees all active patients and can archive
+        kinDao = env.kinDao
+        patientDao = env.patientDao
+        repository = env.repository
+        vm = PatientListViewModel(repository, env.sessionManager)
     }
 
     private suspend fun register(first: String, last: String, nhs: String): String {
