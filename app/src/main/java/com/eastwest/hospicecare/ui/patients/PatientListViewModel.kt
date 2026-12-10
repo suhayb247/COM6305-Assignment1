@@ -42,6 +42,9 @@ class PatientListViewModel(
     /** Admin only: shows the "Staff" button (US-08). */
     val canManageStaff: Boolean get() = can(Permission.STAFF_MANAGE)
 
+    /** Admin only: shows the "Audit" button (US-18). */
+    val canReadAudit: Boolean get() = can(Permission.AUDIT_READ)
+
     /** Receptionist only: shows "Register patient" (matrix: only they can create). */
     val canRegister: Boolean get() = can(Permission.PATIENT_CREATE)
 
