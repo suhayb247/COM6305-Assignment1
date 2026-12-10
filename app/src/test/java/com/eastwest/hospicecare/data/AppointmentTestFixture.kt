@@ -1,6 +1,7 @@
 package com.eastwest.hospicecare.data
 
 import com.eastwest.hospicecare.data.entity.AppointmentType
+import com.eastwest.hospicecare.data.entity.CareTeam
 import com.eastwest.hospicecare.data.entity.Role
 import com.eastwest.hospicecare.domain.AccessDeniedException
 import com.eastwest.hospicecare.domain.MutableClock
@@ -11,7 +12,7 @@ import java.time.LocalDate
 /**
  * Shared set-up for the appointment and visit tests (synthetic data only):
  *  - patients "onTeam" and "offTeam", registered by a Receptionist
- *  - nurse-1 and hca-1 on onTeam's care team; nurse-2 and hca-2 on no team
+ *  - nurse-1 and hca-1 on onTeam's care team; nurse-2 on offTeam's; hca-2 on no team
  *  - the clock is 2026-12-02 09:00 UTC; [at] gives a time tomorrow
  */
 class AppointmentTestFixture {
@@ -31,6 +32,7 @@ class AppointmentTestFixture {
         env.loginAs(Role.ADMIN)
         env.repository.addToCareTeam(onTeam, "nurse-1")
         env.repository.addToCareTeam(onTeam, "hca-1")
+        env.repository.addToCareTeam(offTeam, "nurse-2")
     }
 
     private suspend fun register(first: String, last: String, nhs: String): String {
@@ -53,6 +55,20 @@ class AppointmentTestFixture {
     suspend fun bookAsReceptionist(patientId: String, staffId: String, startHour: Int = 10, endHour: Int = 11): String {
         env.loginAs(Role.RECEPTIONIST)
         return (appointments.book(draft(patientId, staffId, startHour, endHour)) as BookingResult.Saved).appointmentId
+    }
+
+    /**
+     * An appointment whose staff member has since left the patient's care team.
+     * Booking now requires team membership, so the only way to get one is to
+     * book while they are on the team and then remove them (written straight to
+     * the fake table, so nothing else is affected). Used to test that care-team
+     * scope is checked against the team as it is NOW, not at booking time.
+     */
+    suspend fun bookThenRemoveFromTeam(patientId: String, staffId: String, startHour: Int = 10, endHour: Int = 11): String {
+        env.careTeamDao.insert(CareTeam(patientId, staffId))
+        val id = bookAsReceptionist(patientId, staffId, startHour, endHour)
+        env.careTeamDao.remove(patientId, staffId)
+        return id
     }
 }
 

@@ -237,7 +237,7 @@ class PatientTestEnv(val clock: Clock = MutableClock()) {
     val appointmentDao = FakeAppointmentDao(patientDao, staffDao, careTeamDao)
     val visitDao = FakeVisitDao(appointmentDao)
     val appointments = AppointmentRepository(
-        appointmentDao, visitDao, patientDao, staffDao, policy, sessionManager, clock,
+        appointmentDao, visitDao, patientDao, staffDao, careTeamDao, policy, sessionManager, clock,
     )
     val visits = VisitRepository(visitDao, appointmentDao, policy, sessionManager, clock)
 

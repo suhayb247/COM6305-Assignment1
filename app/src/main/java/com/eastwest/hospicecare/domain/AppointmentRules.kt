@@ -22,6 +22,9 @@ object AppointmentRules {
     const val LOCATION_MAX_LENGTH = 200
     const val OUTCOME_MAX_LENGTH = 2000
 
+    /** Shown under the staff picker when the chosen person is not on the patient's care team. */
+    const val NOT_ON_CARE_TEAM = "This staff member is not on the patient's care team. Add them to the team first, or choose someone on it."
+
     /** Roles that give care, and so can be booked for an appointment. */
     val CARE_ROLES = setOf(Role.CLINICIAN, Role.NURSE, Role.HCA)
 
