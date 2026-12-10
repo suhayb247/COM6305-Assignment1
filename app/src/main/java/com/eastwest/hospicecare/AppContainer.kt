@@ -1,6 +1,7 @@
 package com.eastwest.hospicecare
 
 import android.content.Context
+import com.eastwest.hospicecare.audit.AuditLogger
 import com.eastwest.hospicecare.data.AppDatabase
 import com.eastwest.hospicecare.data.AppointmentRepository
 import com.eastwest.hospicecare.data.PatientRepository
@@ -50,10 +51,17 @@ class AppContainer(context: Context) {
         )
     }
 
-    // The RBAC matrix. It asks the care_team table whether a user is on a patient's team.
+    // The append-only audit trail (US-18). Everything that changes data, and every denial, writes here.
+    val auditLogger: AuditLogger by lazy { AuditLogger(database.auditLogDao(), clock) }
+
+    // The RBAC matrix. It asks the care_team table whether a user is on a patient's team,
+    // and reports every denial to the audit trail.
     val policyCheck: PolicyCheck by lazy {
         val careTeamDao = database.careTeamDao()
-        PolicyCheck(isOnCareTeam = { patientId, staffId -> careTeamDao.isMember(patientId, staffId) })
+        PolicyCheck(
+            isOnCareTeam = { patientId, staffId -> careTeamDao.isMember(patientId, staffId) },
+            onDenied = { actorId, permission, patientId -> auditLogger.denied(actorId, permission, patientId) },
+        )
     }
 
     val patientRepository: PatientRepository by lazy {

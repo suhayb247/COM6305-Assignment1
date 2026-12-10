@@ -34,9 +34,15 @@ fun Decision.orThrow() {
  * @param isOnCareTeam answers "is this staff member on this patient's care team?".
  *   It is a function, not the DAO itself, so PolicyCheck stays a plain domain class
  *   and tests can pass a simple lambda. AppContainer passes CareTeamDao::isMember.
+ * @param onDenied called for every denial from [require], with the user's staff ID
+ *   (null if nobody is logged in), the permission asked for and the patient, if
+ *   any (US-18: "denied attempts are audited"). AppContainer passes
+ *   AuditLogger::denied. A function for the same reason as [isOnCareTeam]; the
+ *   default does nothing, for tests of the matrix alone.
  */
 class PolicyCheck(
     private val isOnCareTeam: suspend (patientId: String, staffId: String) -> Boolean,
+    private val onDenied: suspend (actorId: String?, permission: Permission, patientId: String?) -> Unit = { _, _, _ -> },
 ) {
 
     /**
@@ -57,12 +63,38 @@ class PolicyCheck(
      *   Without a patientId there is nothing to check, so Denied (fail closed).
      * - Scope OWN: Allowed only if [ownerStaffId] is the user. Being on the care
      *   team is not enough: an HCA records visits only for their own appointments.
+     *
+     * Every Denied is reported to [onDenied] (audited) before it is returned.
      */
     suspend fun require(
         session: Session?,
         permission: Permission,
         patientId: String? = null,
         ownerStaffId: String? = null,
+    ): Decision {
+        val decision = evaluate(session, permission, patientId, ownerStaffId)
+        if (decision is Decision.Denied) onDenied(session?.staffId, permission, patientId)
+        return decision
+    }
+
+    /**
+     * The same answer as [require], but NOT audited. Only for deciding what to
+     * DISPLAY (for example whether a clash may show the other patient's name),
+     * never to guard an action: nobody attempted anything, so a "no" here is not
+     * a denied access and must not fill the audit trail with false alarms.
+     */
+    suspend fun allows(
+        session: Session?,
+        permission: Permission,
+        patientId: String? = null,
+        ownerStaffId: String? = null,
+    ): Boolean = evaluate(session, permission, patientId, ownerStaffId) is Decision.Allowed
+
+    private suspend fun evaluate(
+        session: Session?,
+        permission: Permission,
+        patientId: String?,
+        ownerStaffId: String?,
     ): Decision {
         if (session == null) return deny("Not logged in")
         val scope = scopeFor(session.role, permission) ?: return deny("Role not permitted")
@@ -82,8 +114,7 @@ class PolicyCheck(
     /** The scope [role] has for [permission], or null for no access. Pure, so the UI can use it. */
     fun scopeFor(role: Role, permission: Permission): Scope? = GRANTS[role]?.get(permission)
 
-    // The single place a denial is created, so US-18 can audit every one of them here.
-    // TODO(US-18): record the denied attempt in the audit log (no clinical content).
+    // The single place a denial is created. [require] audits it; [allows] does not.
     private fun deny(reason: String): Decision = Decision.Denied(reason)
 
     companion object {
