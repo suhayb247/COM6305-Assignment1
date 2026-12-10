@@ -191,7 +191,11 @@ fun AppNavHost(container: AppContainer, navController: NavHostController = remem
             val id = backStackEntry.arguments?.getString("id")
             val vm: PatientFormViewModel = viewModel(
                 factory = viewModelFactory {
-                    initializer { PatientFormViewModel(container.patientRepository, container.clock, id) }
+                    initializer {
+                        PatientFormViewModel(
+                            container.patientRepository, container.clock, id, container.policyCheck, container.sessionManager,
+                        )
+                    }
                 },
             )
             PatientFormScreen(

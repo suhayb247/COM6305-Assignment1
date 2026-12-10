@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.eastwest.hospicecare.R
+import com.eastwest.hospicecare.ui.common.AccessDeniedMessage
 import com.eastwest.hospicecare.ui.common.MinTouchTarget
 import com.eastwest.hospicecare.ui.theme.HospiceCareTheme
 
@@ -43,6 +44,7 @@ fun PatientListScreen(
     val patients by viewModel.patients.collectAsState()
     val query by viewModel.query.collectAsState()
     val userName by viewModel.userName.collectAsState()
+    val accessDenied by viewModel.accessDenied.collectAsState()
     PatientListContent(
         userName = userName,
         query = query,
@@ -53,6 +55,8 @@ fun PatientListScreen(
         onLogout = viewModel::logout,
         showStaff = viewModel.canManageStaff,
         onManageStaff = onManageStaff,
+        showRegister = viewModel.canRegister,
+        accessDenied = accessDenied,
     )
 }
 
@@ -68,6 +72,8 @@ fun PatientListContent(
     onLogout: () -> Unit,
     showStaff: Boolean = false,
     onManageStaff: () -> Unit = {},
+    showRegister: Boolean = true,
+    accessDenied: Boolean = false,
 ) {
     Scaffold(
         topBar = {
@@ -91,14 +97,21 @@ fun PatientListContent(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onRegister,
-                // The visible text labels the button, so the icon is decorative (null).
-                icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-                text = { Text("Register patient") },
-            )
+            // Hidden for roles that cannot register; the repository refuses them anyway.
+            if (showRegister) {
+                ExtendedFloatingActionButton(
+                    onClick = onRegister,
+                    // The visible text labels the button, so the icon is decorative (null).
+                    icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                    text = { Text("Register patient") },
+                )
+            }
         },
     ) { padding ->
+        if (accessDenied) {
+            AccessDeniedMessage(Modifier.padding(padding))
+            return@Scaffold
+        }
         Column(Modifier.fillMaxSize().padding(padding)) {
             OutlinedTextField(
                 value = query,
@@ -110,7 +123,7 @@ fun PatientListContent(
             )
             if (patients.isEmpty()) {
                 Text(
-                    if (query.isBlank()) "No active patients yet." else "No patients match \"$query\".",
+                    if (query.isBlank()) "No active patients to show. Care staff see only patients on their care team." else "No patients match \"$query\".",
                     modifier = Modifier.padding(16.dp),
                 )
             } else {

@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.eastwest.hospicecare.R
+import com.eastwest.hospicecare.ui.common.AccessDeniedMessage
 import com.eastwest.hospicecare.ui.common.LabeledTextField
 import com.eastwest.hospicecare.ui.common.PrimaryButton
 import com.eastwest.hospicecare.ui.theme.HospiceCareTheme
@@ -65,6 +66,10 @@ fun PatientFormContent(
             )
         },
     ) { padding ->
+        if (state.accessDenied) {
+            AccessDeniedMessage(Modifier.padding(padding))
+            return@Scaffold
+        }
         if (state.loading) {
             CircularProgressIndicator(Modifier.padding(padding).padding(24.dp))
             return@Scaffold
@@ -93,6 +98,7 @@ fun PatientFormContent(
                 keyboard: KeyboardType = KeyboardType.Text,
                 hint: String? = null,
                 caps: KeyboardCapitalization = KeyboardCapitalization.None,
+                enabled: Boolean = true,
             ) = LabeledTextField(
                 label = label,
                 value = state.value(field),
@@ -101,6 +107,7 @@ fun PatientFormContent(
                 hint = hint,
                 keyboardType = keyboard,
                 capitalization = caps,
+                enabled = enabled,
             )
 
             Field(PatientField.FIRST_NAME, "First name", caps = KeyboardCapitalization.Words)
@@ -113,9 +120,15 @@ fun PatientFormContent(
             Field(PatientField.ADMISSION_DATE, "Admission date", KeyboardType.Ascii, DATE_HINT)
 
             SectionHeading("Next of kin")
-            Field(PatientField.NOK_NAME, "Name", caps = KeyboardCapitalization.Words)
-            Field(PatientField.NOK_RELATIONSHIP, "Relationship", hint = "For example Daughter", caps = KeyboardCapitalization.Words)
-            Field(PatientField.NOK_PHONE, "Phone", KeyboardType.Phone)
+            // Read-only for roles that may not change next of kin (Clinician, Nurse).
+            val kinEditable = state.canEditNextOfKin
+            if (!kinEditable) Text("Only reception can change next-of-kin details.", style = MaterialTheme.typography.bodySmall)
+            Field(PatientField.NOK_NAME, "Name", caps = KeyboardCapitalization.Words, enabled = kinEditable)
+            Field(
+                PatientField.NOK_RELATIONSHIP, "Relationship", hint = "For example Daughter",
+                caps = KeyboardCapitalization.Words, enabled = kinEditable,
+            )
+            Field(PatientField.NOK_PHONE, "Phone", KeyboardType.Phone, enabled = kinEditable)
 
             PrimaryButton(
                 text = if (state.isEdit) "Save changes" else "Register patient",

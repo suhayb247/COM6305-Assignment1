@@ -6,6 +6,10 @@ import com.eastwest.hospicecare.data.NextOfKinDetails
 import com.eastwest.hospicecare.data.PatientDetails
 import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.data.SaveResult
+import com.eastwest.hospicecare.domain.AccessDeniedException
+import com.eastwest.hospicecare.domain.Permission
+import com.eastwest.hospicecare.domain.PolicyCheck
+import com.eastwest.hospicecare.domain.SessionManager
 import com.eastwest.hospicecare.domain.Validators
 import com.eastwest.hospicecare.ui.common.errorOrNull
 import com.eastwest.hospicecare.ui.common.formatEpochDay
@@ -36,6 +40,10 @@ data class PatientFormUiState(
     val duplicateNhsError: String? = null,
     val saving: Boolean = false,
     val savedPatientId: String? = null,
+    /** The repository (or the role) does not allow this form: show the neutral message. */
+    val accessDenied: Boolean = false,
+    /** Clinicians and Nurses may edit demographics but only read next of kin (matrix). */
+    val canEditNextOfKin: Boolean = true,
 ) {
     fun value(field: PatientField) = values.getValue(field)
 
@@ -62,21 +70,39 @@ class PatientFormViewModel(
     private val repository: PatientRepository,
     private val clock: Clock,
     private val patientId: String?,
+    private val policy: PolicyCheck,
+    private val sessionManager: SessionManager,
 ) : ViewModel() {
 
+    private fun can(permission: Permission): Boolean =
+        sessionManager.current.value?.let { policy.scopeFor(it.role, permission) } != null
+
+    // A role that can never use this form (for example a Nurse typing the register
+    // route) sees "no access" straight away. Save is still checked by the repository.
+    private val allowedForRole = can(if (patientId == null) Permission.PATIENT_CREATE else Permission.PATIENT_UPDATE)
+
     private val _state = MutableStateFlow(
-        PatientFormUiState(isEdit = patientId != null, loading = patientId != null)
-            .let { it.copy(errors = validate(it.values)) },
+        PatientFormUiState(
+            isEdit = patientId != null,
+            loading = patientId != null && allowedForRole,
+            accessDenied = !allowedForRole,
+            canEditNextOfKin = can(Permission.NEXT_OF_KIN_UPDATE),
+        ).let { it.copy(errors = validate(it.values)) },
     )
     val state: StateFlow<PatientFormUiState> = _state.asStateFlow()
 
     init {
-        if (patientId != null) load(patientId)
+        if (patientId != null && allowedForRole) load(patientId)
     }
 
     private fun load(id: String) = viewModelScope.launch {
-        val patient = repository.getPatient(id) ?: return@launch
-        val kin = repository.getNextOfKin(id).firstOrNull()
+        val (patient, kin) = try {
+            val found = repository.getPatient(id) ?: return@launch
+            found to repository.getNextOfKin(id).firstOrNull()
+        } catch (e: AccessDeniedException) {
+            _state.update { it.copy(loading = false, accessDenied = true) }
+            return@launch
+        }
         val values = mapOf(
             PatientField.FIRST_NAME to patient.firstName,
             PatientField.LAST_NAME to patient.lastName,
@@ -131,9 +157,14 @@ class PatientFormViewModel(
         )
 
         viewModelScope.launch {
-            val result =
+            val result = try {
                 if (patientId == null) repository.register(details, kin)
                 else repository.update(patientId, details, kin)
+            } catch (e: AccessDeniedException) {
+                // Clear the form values too: nothing stays on screen after a denial.
+                _state.value = PatientFormUiState(isEdit = patientId != null, accessDenied = true)
+                return@launch
+            }
             _state.update {
                 when (result) {
                     is SaveResult.Saved -> it.copy(saving = false, savedPatientId = result.patientId)
