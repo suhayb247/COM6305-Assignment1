@@ -74,7 +74,7 @@ class AuditDenialTest {
 
     @Test
     fun noSession_isAuditedWithNullActor() = runTest {
-        f.env.sessionManager.end()
+        f.env.sessionManager.logout()
         val row = rowsFrom { assertDenied { f.env.repository.getPatient(f.onTeam) } }.single()
         assertNull(row.actorId)
         assertEquals(AuditOutcome.DENIED, row.outcome)

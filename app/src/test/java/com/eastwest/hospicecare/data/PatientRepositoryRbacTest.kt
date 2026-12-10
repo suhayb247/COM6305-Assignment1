@@ -165,7 +165,7 @@ class PatientRepositoryRbacTest {
 
     @Test
     fun noSession_isDenied() = runTest {
-        env.sessionManager.end()
+        env.sessionManager.logout()
         assertDenied { repo.getPatient(onTeam) }
         assertDenied { repo.observeActivePatients().first() }
     }
