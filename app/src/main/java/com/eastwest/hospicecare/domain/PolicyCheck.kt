@@ -42,26 +42,40 @@ class PolicyCheck(
     /**
      * Checks whether [session] may perform [permission].
      *
+     * [patientId] is the patient the action is about. [ownerStaffId] is the staff
+     * member assigned to the appointment the action is about (appointments and
+     * visits only). Repositories pass both for an appointment, and each scope uses
+     * the one it needs.
+     *
      * - No session: Denied (nobody is logged in).
      * - Role has no grant: Denied.
      * - Scope ALL: Allowed.
-     * - Scope CARE_TEAM with a [patientId]: Allowed only if the user is on that
-     *   patient's care team.
-     * - Scope CARE_TEAM or OWN with no [patientId]: a role-level check, used for
-     *   lists. It is Allowed, and the caller MUST then query only the user's own
-     *   patients (the repository does this using [scopeFor]).
-     * - Scope OWN with a [patientId]: Denied for now (fail closed). "Own" means own
-     *   appointments, which arrive with US-11/US-13; until then nothing can prove it.
+     * - Neither id given: a role-level check, used for lists. It is Allowed, and the
+     *   caller MUST then query only the rows that scope allows (the repositories do
+     *   this using [scopeFor]).
+     * - Scope CARE_TEAM: Allowed only if the user is on [patientId]'s care team.
+     *   Without a patientId there is nothing to check, so Denied (fail closed).
+     * - Scope OWN: Allowed only if [ownerStaffId] is the user. Being on the care
+     *   team is not enough: an HCA records visits only for their own appointments.
      */
-    suspend fun require(session: Session?, permission: Permission, patientId: String? = null): Decision {
+    suspend fun require(
+        session: Session?,
+        permission: Permission,
+        patientId: String? = null,
+        ownerStaffId: String? = null,
+    ): Decision {
         if (session == null) return deny("Not logged in")
         val scope = scopeFor(session.role, permission) ?: return deny("Role not permitted")
-        return when {
-            scope == ALL -> Decision.Allowed
-            patientId == null -> Decision.Allowed // role-level check; caller scopes the query
-            scope == CARE_TEAM && isOnCareTeam(patientId, session.staffId) -> Decision.Allowed
-            scope == CARE_TEAM -> deny("Not on care team")
-            else -> deny("Ownership cannot be checked yet")
+        if (scope == ALL) return Decision.Allowed
+        if (patientId == null && ownerStaffId == null) return Decision.Allowed // list; caller scopes the query
+        return when (scope) {
+            CARE_TEAM ->
+                if (patientId != null && isOnCareTeam(patientId, session.staffId)) Decision.Allowed
+                else deny("Not on care team")
+            OWN ->
+                if (ownerStaffId == session.staffId) Decision.Allowed
+                else deny("Not assigned to this appointment")
+            ALL -> Decision.Allowed // handled above; listed so the `when` covers every scope
         }
     }
 
@@ -85,13 +99,19 @@ class PolicyCheck(
                 CARE_TEAM_MANAGE to ALL,
                 STAFF_MANAGE to ALL,
                 AUDIT_READ to ALL,
+                APPOINTMENT_READ to ALL,
+                // Matrix says "R" for visits; times only, because outcome notes are
+                // clinical free text (design decision 1). See 04-rbac-matrix.md.
+                VISIT_TIME_READ to ALL,
             ),
             Role.CLINICIAN to mapOf(
                 PATIENT_READ to CARE_TEAM,
                 PATIENT_UPDATE to CARE_TEAM,
                 CARE_TEAM_READ to CARE_TEAM,
                 CARE_TEAM_MANAGE to CARE_TEAM,
+                APPOINTMENT_READ to CARE_TEAM,
                 APPOINTMENT_MANAGE to CARE_TEAM,
+                VISIT_READ to CARE_TEAM,
                 VISIT_RECORD to CARE_TEAM,
                 OBSERVATION_CREATE to CARE_TEAM,
                 CARE_NOTE_WRITE to CARE_TEAM,
@@ -103,7 +123,9 @@ class PolicyCheck(
                 PATIENT_READ to CARE_TEAM,
                 PATIENT_UPDATE to CARE_TEAM,
                 CARE_TEAM_READ to CARE_TEAM,
+                APPOINTMENT_READ to CARE_TEAM,
                 APPOINTMENT_MANAGE to CARE_TEAM,
+                VISIT_READ to CARE_TEAM,
                 VISIT_RECORD to CARE_TEAM,
                 OBSERVATION_CREATE to CARE_TEAM,
                 CARE_NOTE_WRITE to CARE_TEAM,
@@ -114,6 +136,9 @@ class PolicyCheck(
             Role.HCA to mapOf(
                 PATIENT_READ to CARE_TEAM,
                 CARE_TEAM_READ to CARE_TEAM,
+                // (O): only appointments where the HCA is the assigned staff member.
+                APPOINTMENT_READ to OWN,
+                VISIT_READ to OWN,
                 VISIT_RECORD to OWN,
                 OBSERVATION_CREATE to CARE_TEAM,
                 CARE_RECORD_READ to CARE_TEAM,
@@ -127,7 +152,10 @@ class PolicyCheck(
                 PATIENT_ARCHIVE to ALL,
                 NEXT_OF_KIN_UPDATE to ALL,
                 CARE_TEAM_READ to ALL,
+                APPOINTMENT_READ to ALL,
                 APPOINTMENT_MANAGE to ALL,
+                APPOINTMENT_CANCEL to ALL,
+                VISIT_TIME_READ to ALL, // "R (time only)": never the outcome notes
             ),
         )
     }

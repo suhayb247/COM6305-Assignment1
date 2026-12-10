@@ -1,9 +1,16 @@
 package com.eastwest.hospicecare.ui
 
+import com.eastwest.hospicecare.data.AppointmentRepository
 import com.eastwest.hospicecare.data.PatientRepository
+import com.eastwest.hospicecare.data.VisitRepository
+import com.eastwest.hospicecare.data.dao.AppointmentDao
 import com.eastwest.hospicecare.data.dao.CareTeamDao
 import com.eastwest.hospicecare.data.dao.NextOfKinDao
 import com.eastwest.hospicecare.data.dao.PatientDao
+import com.eastwest.hospicecare.data.dao.VisitDao
+import com.eastwest.hospicecare.data.entity.Appointment
+import com.eastwest.hospicecare.data.entity.AppointmentRow
+import com.eastwest.hospicecare.data.entity.AppointmentStatus
 import com.eastwest.hospicecare.data.entity.CareTeam
 import com.eastwest.hospicecare.data.entity.CareTeamMember
 import com.eastwest.hospicecare.data.entity.NextOfKin
@@ -12,6 +19,7 @@ import com.eastwest.hospicecare.data.entity.PatientStatus
 import com.eastwest.hospicecare.data.entity.Role
 import com.eastwest.hospicecare.data.entity.Staff
 import com.eastwest.hospicecare.data.entity.StaffStatus
+import com.eastwest.hospicecare.data.entity.Visit
 import com.eastwest.hospicecare.domain.FakeStaffDao
 import com.eastwest.hospicecare.domain.MutableClock
 import com.eastwest.hospicecare.domain.PolicyCheck
@@ -135,6 +143,77 @@ class FakeCareTeamDao(private val staff: FakeStaffDao) : CareTeamDao {
     }
 }
 
+/**
+ * In-memory appointment table. findClashes is written out here as plain filters
+ * (the same conditions as the SQL), independently of ConflictChecker, so the
+ * repository tests do not just test the rule against itself.
+ */
+class FakeAppointmentDao(
+    private val patients: FakePatientDao,
+    private val staff: FakeStaffDao,
+    private val careTeam: FakeCareTeamDao,
+) : AppointmentDao {
+    val table = MutableStateFlow<Map<String, Appointment>>(emptyMap())
+    val rows: Map<String, Appointment> get() = table.value
+
+    override suspend fun insert(appointment: Appointment) {
+        check(appointment.id !in rows) { "UNIQUE constraint failed" }
+        table.update { it + (appointment.id to appointment) }
+    }
+
+    override suspend fun update(appointment: Appointment) {
+        if (appointment.id in rows) table.update { it + (appointment.id to appointment) }
+    }
+
+    override suspend fun findById(id: String) = rows[id]
+
+    private fun Appointment.toRow(): AppointmentRow {
+        val p = patients.rows.getValue(patientId)
+        return AppointmentRow(id, patientId, p.firstName, p.lastName, staffId,
+            staff.rows.getValue(staffId).displayName, startTime, endTime, type, location, status)
+    }
+
+    override suspend fun findClashes(staffId: String, patientId: String, start: Long, end: Long, excludeId: String?) =
+        rows.values.filter {
+            it.status != AppointmentStatus.CANCELLED && it.id != excludeId &&
+                (it.staffId == staffId || it.patientId == patientId) &&
+                it.startTime < end && it.endTime > start
+        }.sortedBy { it.startTime }.map { it.toRow() }
+
+    override suspend fun findRow(id: String) = rows[id]?.toRow()
+
+    private fun observe(from: Long, to: Long, patientId: String?, keep: (Appointment) -> Boolean) =
+        combine(table, careTeam.table) { all, _ ->
+            all.values.filter { it.startTime >= from && it.startTime < to && (patientId == null || it.patientId == patientId) }
+                .filter(keep).sortedBy { it.startTime }.map { it.toRow() }
+        }
+
+    override fun observeAll(from: Long, to: Long, patientId: String?) = observe(from, to, patientId) { true }
+
+    override fun observeForCareTeam(staffId: String, from: Long, to: Long, patientId: String?) =
+        observe(from, to, patientId) { CareTeam(it.patientId, staffId) in careTeam.table.value }
+
+    override fun observeOwn(staffId: String, from: Long, to: Long, patientId: String?) =
+        observe(from, to, patientId) { it.staffId == staffId }
+}
+
+/** In-memory visit table, with the unique appointmentId rule. */
+class FakeVisitDao(private val appointments: FakeAppointmentDao) : VisitDao {
+    val rows = linkedMapOf<String, Visit>()
+
+    override suspend fun insert(visit: Visit) {
+        check(visit.id !in rows && rows.values.none { it.appointmentId == visit.appointmentId }) { "UNIQUE constraint failed" }
+        rows[visit.id] = visit
+    }
+
+    override suspend fun findForAppointment(appointmentId: String) = rows.values.firstOrNull { it.appointmentId == appointmentId }
+
+    override suspend fun checkOut(visit: Visit, appointment: Appointment) {
+        rows[visit.id] = visit
+        appointments.update(appointment)
+    }
+}
+
 /** A synthetic staff account. The hash and salt are placeholders; these tests never log in. */
 fun testStaff(id: String, role: Role, status: StaffStatus = StaffStatus.ACTIVE) = Staff(
     id = id, username = id, email = "$id@example.test", displayName = "Test $id", role = role,
@@ -155,6 +234,12 @@ class PatientTestEnv(val clock: Clock = MutableClock()) {
     val repository = PatientRepository(
         patientDao, kinDao, careTeamDao, staffDao, policy, sessionManager, clock,
     )
+    val appointmentDao = FakeAppointmentDao(patientDao, staffDao, careTeamDao)
+    val visitDao = FakeVisitDao(appointmentDao)
+    val appointments = AppointmentRepository(
+        appointmentDao, visitDao, patientDao, staffDao, policy, sessionManager, clock,
+    )
+    val visits = VisitRepository(visitDao, appointmentDao, policy, sessionManager, clock)
 
     /** Adds the account (if new) and makes it the logged-in user. */
     fun loginAs(role: Role, id: String = role.name.lowercase()): Staff {

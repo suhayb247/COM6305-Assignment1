@@ -12,3 +12,9 @@ enum class StaffStatus { ACTIVE, DISABLED, LOCKED }
 
 /** DISCHARGED and DECEASED are the "archived" states for US-05. Nothing is hard-deleted. */
 enum class PatientStatus { ACTIVE, DISCHARGED, DECEASED }
+
+/** BOOKED until the visit is checked out (COMPLETED) or the booking is CANCELLED. Never deleted. */
+enum class AppointmentStatus { BOOKED, COMPLETED, CANCELLED }
+
+/** Kinds of appointment a community hospice team books. */
+enum class AppointmentType { HOME_VISIT, CLINIC, PHONE_CALL }

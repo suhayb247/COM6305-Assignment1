@@ -40,6 +40,7 @@ fun PatientListScreen(
     onOpenPatient: (String) -> Unit,
     onRegister: () -> Unit,
     onManageStaff: () -> Unit,
+    onAppointments: () -> Unit = {},
 ) {
     val patients by viewModel.patients.collectAsState()
     val query by viewModel.query.collectAsState()
@@ -57,6 +58,7 @@ fun PatientListScreen(
         onManageStaff = onManageStaff,
         showRegister = viewModel.canRegister,
         accessDenied = accessDenied,
+        onAppointments = onAppointments,
     )
 }
 
@@ -74,6 +76,7 @@ fun PatientListContent(
     onManageStaff: () -> Unit = {},
     showRegister: Boolean = true,
     accessDenied: Boolean = false,
+    onAppointments: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -88,6 +91,8 @@ fun PatientListContent(
                 },
                 actions = {
                     // Admin only (US-08). TextButton is 48dp tall and its text is its label.
+                    // Every role may read some appointments (matrix); the repository scopes the list.
+                    TextButton(onClick = onAppointments) { Text("Appointments") }
                     if (showStaff) TextButton(onClick = onManageStaff) { Text("Staff") }
                     // IconButton is 48dp by default; contentDescription is what TalkBack reads.
                     IconButton(onClick = onLogout) {
