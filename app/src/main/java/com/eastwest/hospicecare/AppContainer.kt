@@ -5,6 +5,7 @@ import com.eastwest.hospicecare.data.AppDatabase
 import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.domain.AuthService
 import com.eastwest.hospicecare.domain.PasswordPolicy
+import com.eastwest.hospicecare.domain.PolicyCheck
 import com.eastwest.hospicecare.domain.SessionManager
 import com.eastwest.hospicecare.security.PasswordHasher
 import java.time.Clock
@@ -43,7 +44,21 @@ class AppContainer(context: Context) {
         )
     }
 
+    // The RBAC matrix. It asks the care_team table whether a user is on a patient's team.
+    val policyCheck: PolicyCheck by lazy {
+        val careTeamDao = database.careTeamDao()
+        PolicyCheck(isOnCareTeam = { patientId, staffId -> careTeamDao.isMember(patientId, staffId) })
+    }
+
     val patientRepository: PatientRepository by lazy {
-        PatientRepository(database.patientDao(), database.nextOfKinDao(), clock)
+        PatientRepository(
+            patientDao = database.patientDao(),
+            nextOfKinDao = database.nextOfKinDao(),
+            careTeamDao = database.careTeamDao(),
+            staffDao = database.staffDao(),
+            policy = policyCheck,
+            sessionManager = sessionManager,
+            clock = clock,
+        )
     }
 }

@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.eastwest.hospicecare.data.entity.CareTeamMember
 import com.eastwest.hospicecare.data.entity.Staff
 
 /**
@@ -36,4 +37,19 @@ interface StaffDao {
     // Used once on first launch to decide whether to seed the synthetic admin account.
     @Query("SELECT COUNT(*) FROM staff")
     suspend fun count(): Int
+
+    /**
+     * Staff who can be put on a care team: active Clinicians, Nurses and HCAs.
+     * Returns only id, name and role (no username, email or password fields), the
+     * minimum needed to pick a team member. The role and status values are fixed
+     * text in the SQL, not user input.
+     */
+    @Query(
+        """
+        SELECT id AS staffId, displayName, role FROM staff
+        WHERE status = 'ACTIVE' AND role IN ('CLINICIAN', 'NURSE', 'HCA')
+        ORDER BY displayName
+        """,
+    )
+    suspend fun findAssignable(): List<CareTeamMember>
 }

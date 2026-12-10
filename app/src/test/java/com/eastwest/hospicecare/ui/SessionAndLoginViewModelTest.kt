@@ -1,6 +1,5 @@
 package com.eastwest.hospicecare.ui
 
-import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.data.entity.Role
 import com.eastwest.hospicecare.domain.AuthService
 import com.eastwest.hospicecare.domain.BootstrapResult
@@ -112,9 +111,7 @@ class SessionAndLoginViewModelTest {
         loginVm().attempt("admin.test", password)
         assertNotNullSession()
 
-        val kin = FakeNextOfKinDao()
-        val repo = PatientRepository(FakePatientDao(kin), kin, clock)
-        PatientListViewModel(repo, session).logout()
+        PatientListViewModel(PatientTestEnv(clock).repository, session).logout()
 
         // Navigation watches this value: null clears the back stack and shows Login.
         assertNull(session.current.value)

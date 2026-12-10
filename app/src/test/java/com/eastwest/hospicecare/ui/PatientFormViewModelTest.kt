@@ -1,6 +1,7 @@
 package com.eastwest.hospicecare.ui
 
 import com.eastwest.hospicecare.data.PatientRepository
+import com.eastwest.hospicecare.data.entity.Role
 import com.eastwest.hospicecare.domain.MutableClock
 import com.eastwest.hospicecare.ui.patients.PatientField
 import com.eastwest.hospicecare.ui.patients.PatientFormViewModel
@@ -43,9 +44,11 @@ class PatientFormViewModelTest {
 
     @Before
     fun setUp() {
-        kinDao = FakeNextOfKinDao()
-        patientDao = FakePatientDao(kinDao)
-        repository = PatientRepository(patientDao, kinDao, clock)
+        val env = PatientTestEnv(clock)
+        env.loginAs(Role.RECEPTIONIST) // registers and edits patients (RBAC matrix)
+        kinDao = env.kinDao
+        patientDao = env.patientDao
+        repository = env.repository
     }
 
     private fun newForm(id: String? = null) = PatientFormViewModel(repository, clock, id)
