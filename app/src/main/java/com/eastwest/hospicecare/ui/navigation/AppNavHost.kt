@@ -26,6 +26,8 @@ import com.eastwest.hospicecare.ui.appointments.AppointmentFormScreen
 import com.eastwest.hospicecare.ui.appointments.AppointmentFormViewModel
 import com.eastwest.hospicecare.ui.appointments.AppointmentListScreen
 import com.eastwest.hospicecare.ui.appointments.AppointmentListViewModel
+import com.eastwest.hospicecare.ui.audit.AuditLogScreen
+import com.eastwest.hospicecare.ui.audit.AuditLogViewModel
 import com.eastwest.hospicecare.ui.login.LoginScreen
 import com.eastwest.hospicecare.ui.login.LoginViewModel
 import com.eastwest.hospicecare.ui.patients.PatientDetailScreen
@@ -54,6 +56,7 @@ object Routes {
     const val APPOINTMENTS = "appointments?patientId={patientId}"
     const val APPOINTMENT_DETAIL = "appointment/{id}"
     const val APPOINTMENT_FORM = "appointmentForm?id={id}&patientId={patientId}"
+    const val AUDIT = "audit"
 
     fun patientDetail(id: String) = "patient/$id"
     fun patientForm(id: String? = null) = if (id == null) "patientForm" else "patientForm?id=$id"
@@ -68,6 +71,7 @@ object Routes {
     /** Screens that show patient or staff data and so need someone logged in. */
     val protectedRoutes = setOf(
         PATIENTS, PATIENT_DETAIL, PATIENT_FORM, STAFF, STAFF_FORM, APPOINTMENTS, APPOINTMENT_DETAIL, APPOINTMENT_FORM,
+        AUDIT,
     )
 }
 
@@ -146,7 +150,18 @@ fun AppNavHost(container: AppContainer, navController: NavHostController = remem
                 onRegister = { navController.navigate(Routes.patientForm()) },
                 onManageStaff = { navController.navigate(Routes.STAFF) },
                 onAppointments = { navController.navigate(Routes.appointments()) },
+                onAuditLog = { navController.navigate(Routes.AUDIT) },
             )
+        }
+
+        // Audit trail (US-18). Only shown to Admins; AuditRepository refuses anyone else.
+        composable(Routes.AUDIT) {
+            val vm: AuditLogViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer { AuditLogViewModel(container.auditRepository, container.clock) }
+                },
+            )
+            AuditLogScreen(viewModel = vm, onBack = { navController.popBackStack() })
         }
 
         // Appointments and visits (US-11, US-12, US-13). Every role can open the list;

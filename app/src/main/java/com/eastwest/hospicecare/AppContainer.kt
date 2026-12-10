@@ -5,6 +5,7 @@ import android.os.SystemClock
 import com.eastwest.hospicecare.audit.AuditLogger
 import com.eastwest.hospicecare.data.AppDatabase
 import com.eastwest.hospicecare.data.AppointmentRepository
+import com.eastwest.hospicecare.data.AuditRepository
 import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.data.StaffRepository
 import com.eastwest.hospicecare.data.VisitRepository
@@ -125,6 +126,11 @@ class AppContainer(context: Context) {
             clock = clock,
             auditLogger = auditLogger,
         )
+    }
+
+    // Reading the audit trail: Administrator only (AUDIT_READ).
+    val auditRepository: AuditRepository by lazy {
+        AuditRepository(database.auditLogDao(), policyCheck, sessionManager)
     }
 
     val visitRepository: VisitRepository by lazy {
