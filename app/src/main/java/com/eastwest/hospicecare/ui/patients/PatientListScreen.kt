@@ -41,6 +41,7 @@ fun PatientListScreen(
     onRegister: () -> Unit,
     onManageStaff: () -> Unit,
     onAppointments: () -> Unit = {},
+    onAuditLog: () -> Unit = {},
 ) {
     val patients by viewModel.patients.collectAsState()
     val query by viewModel.query.collectAsState()
@@ -59,6 +60,8 @@ fun PatientListScreen(
         showRegister = viewModel.canRegister,
         accessDenied = accessDenied,
         onAppointments = onAppointments,
+        showAudit = viewModel.canReadAudit,
+        onAuditLog = onAuditLog,
     )
 }
 
@@ -77,6 +80,8 @@ fun PatientListContent(
     showRegister: Boolean = true,
     accessDenied: Boolean = false,
     onAppointments: () -> Unit = {},
+    showAudit: Boolean = false,
+    onAuditLog: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -94,6 +99,8 @@ fun PatientListContent(
                     // Every role may read some appointments (matrix); the repository scopes the list.
                     TextButton(onClick = onAppointments) { Text("Appointments") }
                     if (showStaff) TextButton(onClick = onManageStaff) { Text("Staff") }
+                    // Admin only (US-18). AuditRepository refuses anyone else.
+                    if (showAudit) TextButton(onClick = onAuditLog) { Text("Audit") }
                     // IconButton is 48dp by default; contentDescription is what TalkBack reads.
                     IconButton(onClick = onLogout) {
                         Icon(painterResource(R.drawable.ic_logout), contentDescription = "Log out")

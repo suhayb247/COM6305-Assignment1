@@ -67,7 +67,7 @@ class VisitRepositoryTest {
 
     @Test
     fun nurse_offCareTeam_denied() = runTest {
-        val id = f.bookAsReceptionist(f.offTeam, "nurse-1")
+        val id = f.bookThenRemoveFromTeam(f.offTeam, "nurse-1")
         f.env.loginAs(Role.NURSE, "nurse-1") // assigned, but the patient is not on their team
         assertDenied { visits.checkIn(id) }
     }

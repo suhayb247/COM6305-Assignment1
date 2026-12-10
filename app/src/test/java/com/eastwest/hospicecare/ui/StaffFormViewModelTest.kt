@@ -19,6 +19,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.eastwest.hospicecare.domain.testSessionManager
+import com.eastwest.hospicecare.audit.AuditLogger
+import com.eastwest.hospicecare.audit.FakeAuditLogDao
 
 /** US-08 form behaviour. Synthetic accounts only. */
 class StaffFormViewModelTest {
@@ -29,12 +32,14 @@ class StaffFormViewModelTest {
     private val dao = FakeStaffDao()
     private val clock = MutableClock()
     private val hasher = PasswordHasher(iterations = 1_000)
-    private val sessions = SessionManager()
-    private val repo = StaffRepository(dao, hasher, PasswordPolicy(), PolicyCheck({ _, _ -> false }), sessions, clock)
+    private val sessions = testSessionManager()
+    private val repo = StaffRepository(
+        dao, hasher, PasswordPolicy(), PolicyCheck({ _, _ -> false }), sessions, clock, AuditLogger(FakeAuditLogDao(), clock),
+    )
 
     @Before
     fun setUp() = runBlocking {
-        val auth = AuthService(dao, hasher, PasswordPolicy(), clock)
+        val auth = AuthService(dao, hasher, PasswordPolicy(), clock, AuditLogger(FakeAuditLogDao(), clock))
         val result = auth.createInitialAdmin("admin.test", "admin@example.org", "Test Admin", password.toCharArray())
         sessions.start((result as BootstrapResult.Created).staff)
     }

@@ -1,6 +1,10 @@
 package com.eastwest.hospicecare.domain
 
+import com.eastwest.hospicecare.audit.AuditAction
+import com.eastwest.hospicecare.audit.AuditLogger
 import com.eastwest.hospicecare.data.dao.StaffDao
+import com.eastwest.hospicecare.data.entity.AuditEntityType
+import com.eastwest.hospicecare.data.entity.AuditOutcome
 import com.eastwest.hospicecare.data.entity.Role
 import com.eastwest.hospicecare.data.entity.Staff
 import com.eastwest.hospicecare.data.entity.StaffStatus
@@ -40,12 +44,21 @@ sealed interface BootstrapResult {
  *
  * @param clock injected instead of calling System.currentTimeMillis(), so tests
  *   can move time forward 15 minutes without waiting.
+ * @param audit every login attempt writes exactly one audit row (US-18, US-02).
+ *   Who is the ACTOR depends on whether the password was proven:
+ *    - correct password (SUCCESS, or DENIED because disabled): the account holder.
+ *    - wrong password, unknown user, or locked (password not checked): null,
+ *      because nothing proves who was typing. The targeted account, if it
+ *      exists, is the entity instead.
+ *   The typed username is never stored: people sometimes type their password
+ *   into the username box.
  */
 class AuthService(
     private val staffDao: StaffDao,
     private val hasher: PasswordHasher,
     private val policy: PasswordPolicy,
     private val clock: Clock,
+    private val audit: AuditLogger,
 ) {
 
     /**
@@ -78,11 +91,14 @@ class AuthService(
 
             if (staff == null) {
                 hasher.verify(password, dummyHash.hash, dummyHash.salt) // result ignored on purpose
+                // Also written for an unknown user, so it costs the same time as a known one.
+                audit.record(null, AuditAction.LOGIN, AuditOutcome.FAILED)
                 return LoginResult.InvalidCredentials
             }
 
             val lockedUntil = staff.lockedUntil
             if (lockedUntil != null && now < lockedUntil) {
+                auditLogin(null, AuditAction.LOGIN, AuditOutcome.DENIED, staff.id)
                 return LoginResult.Locked(lockedUntil)
             }
 
@@ -94,6 +110,7 @@ class AuthService(
             }
 
             if (current.status == StaffStatus.DISABLED) {
+                auditLogin(current.id, AuditAction.LOGIN, AuditOutcome.DENIED, current.id)
                 return LoginResult.Disabled
             }
 
@@ -103,6 +120,7 @@ class AuthService(
                 updatedAt = now,
             )
             staffDao.update(loggedIn)
+            auditLogin(loggedIn.id, AuditAction.LOGIN, AuditOutcome.SUCCESS, loggedIn.id)
             return LoginResult.Success(loggedIn)
         } finally {
             password.fill('\u0000') // also covers the early returns above
@@ -133,12 +151,18 @@ class AuthService(
                     updatedAt = now,
                 ),
             )
-            // The lock event must also be audited (US-02). AuditLogger arrives with US-18 in R2.
+            // US-02: "the event is audited". One LOGIN_LOCKOUT row replaces this attempt's LOGIN row.
+            auditLogin(null, AuditAction.LOGIN_LOCKOUT, AuditOutcome.FAILED, staff.id)
             return LoginResult.Locked(until)
         }
         staffDao.update(staff.copy(failedAttempts = attempts, updatedAt = now))
+        auditLogin(null, AuditAction.LOGIN, AuditOutcome.FAILED, staff.id)
         return LoginResult.InvalidCredentials
     }
+
+    /** [accountId] is the account the attempt was made against; [actorId] see the class comment. */
+    private suspend fun auditLogin(actorId: String?, action: AuditAction, outcome: AuditOutcome, accountId: String) =
+        audit.record(actorId, action, outcome, AuditEntityType.STAFF, accountId)
 
     /**
      * True on a fresh install (no staff yet), when the app must show first-run
@@ -189,6 +213,8 @@ class AuthService(
                 updatedAt = now,
             )
             staffDao.insert(admin)
+            // The first account creates itself, so it is both the actor and the entity.
+            audit.record(admin.id, AuditAction.STAFF_CREATE, AuditOutcome.SUCCESS, AuditEntityType.STAFF, admin.id)
             return BootstrapResult.Created(admin)
         } finally {
             password.fill('\u0000')

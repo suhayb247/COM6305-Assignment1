@@ -13,6 +13,7 @@ import com.eastwest.hospicecare.ui.login.LoginViewModel
 import com.eastwest.hospicecare.ui.patients.PatientListViewModel
 import com.eastwest.hospicecare.ui.setup.FirstRunSetupViewModel
 import com.eastwest.hospicecare.ui.setup.SetupField
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +22,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.eastwest.hospicecare.domain.testSessionManager
+import com.eastwest.hospicecare.audit.AuditLogger
+import com.eastwest.hospicecare.audit.FakeAuditLogDao
 
 /** US-01, US-02 (UI side), first-run setup, and logout clearing the session. */
 class SessionAndLoginViewModelTest {
@@ -36,8 +40,8 @@ class SessionAndLoginViewModelTest {
     @Before
     fun setUp() {
         staffDao = FakeStaffDao()
-        auth = AuthService(staffDao, PasswordHasher(iterations = 1_000), PasswordPolicy(), clock)
-        session = SessionManager()
+        auth = AuthService(staffDao, PasswordHasher(iterations = 1_000), PasswordPolicy(), clock, AuditLogger(FakeAuditLogDao(), clock))
+        session = testSessionManager()
         runBlocking {
             val r = auth.createInitialAdmin("admin.test", "admin@example.org", "Test Admin", password.toCharArray())
             assertTrue(r is BootstrapResult.Created)
@@ -118,6 +122,41 @@ class SessionAndLoginViewModelTest {
         assertNull(session.current.value)
     }
 
+    @Test
+    fun logout_isAuditedOnce() {
+        val auditDao = FakeAuditLogDao()
+        val sm = testSessionManager(AuditLogger(auditDao, clock))
+        sm.start(staffDao.rows.values.single())
+        val env = PatientTestEnv(clock)
+        PatientListViewModel(env.repository, sm, env.policy).logout()
+        assertNull(sm.current.value)
+        assertEquals("LOGOUT", auditDao.rows.single().action)
+    }
+
+    // ---- US-07: the Login screen after a timeout ------------------------------
+
+    @Test
+    fun afterTimeout_loginShowsNeutralNotice_once() {
+        var now = 0L
+        val sm = SessionManager(AuditLogger(FakeAuditLogDao(), clock), CoroutineScope(mainRule.dispatcher), { now })
+        sm.start(staffDao.rows.values.single())
+        now = SessionManager.TIMEOUT_MILLIS
+        assertTrue(sm.expireIfIdle())
+
+        val first = LoginViewModel(auth, sm, clock, mainRule.dispatcher)
+        assertEquals("Session timed out. Please log in again.", first.state.value.notice)
+        assertFalse("names nobody", first.state.value.notice!!.contains("Test Admin"))
+        assertNull(first.state.value.error)
+        assertNull("a later Login screen does not repeat it", LoginViewModel(auth, sm, clock, mainRule.dispatcher).state.value.notice)
+    }
+
+    @Test
+    fun afterLogout_loginShowsNoNotice() {
+        loginVm().attempt("admin.test", password)
+        session.logout()
+        assertNull(loginVm().state.value.notice)
+    }
+
     // ---- First-run setup ----------------------------------------------------
 
     @Test
@@ -146,7 +185,7 @@ class SessionAndLoginViewModelTest {
     @Test
     fun setup_onAFreshInstall_createsTheAdministrator() {
         val freshDao = FakeStaffDao()
-        val freshAuth = AuthService(freshDao, PasswordHasher(iterations = 1_000), PasswordPolicy(), clock)
+        val freshAuth = AuthService(freshDao, PasswordHasher(iterations = 1_000), PasswordPolicy(), clock, AuditLogger(FakeAuditLogDao(), clock))
         val vm = FirstRunSetupViewModel(freshAuth, PasswordPolicy(), mainRule.dispatcher)
         mapOf(
             SetupField.USERNAME to "a.admin",

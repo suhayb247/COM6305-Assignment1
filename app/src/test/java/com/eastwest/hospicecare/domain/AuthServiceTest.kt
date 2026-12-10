@@ -9,6 +9,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import com.eastwest.hospicecare.audit.AuditLogger
+import com.eastwest.hospicecare.audit.FakeAuditLogDao
 
 /** US-01 and US-02 tests. All accounts and passwords are synthetic. */
 class AuthServiceTest {
@@ -22,7 +24,7 @@ class AuthServiceTest {
     fun setUp() = runBlocking {
         dao = FakeStaffDao()
         clock = MutableClock()
-        auth = AuthService(dao, PasswordHasher(iterations = 1_000), PasswordPolicy(), clock)
+        auth = AuthService(dao, PasswordHasher(iterations = 1_000), PasswordPolicy(), clock, AuditLogger(FakeAuditLogDao(), clock))
         val result = auth.createInitialAdmin("admin.test", "admin@example.org", "Test Admin", adminPassword.toCharArray())
         assertTrue(result is BootstrapResult.Created)
     }
@@ -153,7 +155,7 @@ class AuthServiceTest {
 
     @Test
     fun bootstrap_appliesPasswordPolicy() {
-        val fresh = AuthService(FakeStaffDao(), PasswordHasher(iterations = 1_000), PasswordPolicy(), clock)
+        val fresh = AuthService(FakeStaffDao(), PasswordHasher(iterations = 1_000), PasswordPolicy(), clock, AuditLogger(FakeAuditLogDao(), clock))
         val short = runBlocking { fresh.createInitialAdmin("a.admin", "a@example.org", "A Admin", "tooshort".toCharArray()) }
         val common = runBlocking { fresh.createInitialAdmin("a.admin", "a@example.org", "A Admin", "password1234567".toCharArray()) }
         assertTrue(short is BootstrapResult.Rejected)
