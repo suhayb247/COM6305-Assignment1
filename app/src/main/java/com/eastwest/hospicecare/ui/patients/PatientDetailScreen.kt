@@ -34,15 +34,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.eastwest.hospicecare.R
+import com.eastwest.hospicecare.data.entity.CareTeamMember
 import com.eastwest.hospicecare.data.entity.NextOfKin
 import com.eastwest.hospicecare.data.entity.Patient
 import com.eastwest.hospicecare.data.entity.PatientStatus
+import com.eastwest.hospicecare.ui.common.AccessDeniedMessage
 import com.eastwest.hospicecare.ui.common.MinTouchTarget
+import com.eastwest.hospicecare.ui.common.label
 import com.eastwest.hospicecare.ui.common.formatEpochDay
 import com.eastwest.hospicecare.ui.theme.HospiceCareTheme
 
@@ -57,8 +61,25 @@ fun PatientDetailScreen(
     LaunchedEffect(Unit) { viewModel.load() }
     val state by viewModel.state.collectAsState()
     LaunchedEffect(state.archived) { if (state.archived) onArchived() }
-    PatientDetailContent(state = state, onBack = onBack, onEdit = onEdit, onArchive = { viewModel.archive(it) })
+    PatientDetailContent(
+        state = state,
+        onBack = onBack,
+        onEdit = onEdit,
+        onArchive = { viewModel.archive(it) },
+        careTeamActions = CareTeamActions(
+            onOpenAdd = viewModel::loadAssignable,
+            onAdd = { viewModel.addToCareTeam(it) },
+            onRemove = { viewModel.removeFromCareTeam(it) },
+        ),
+    )
 }
+
+/** Care-team callbacks, grouped so the content function keeps a short parameter list. */
+class CareTeamActions(
+    val onOpenAdd: () -> Unit = {},
+    val onAdd: (staffId: String) -> Unit = {},
+    val onRemove: (staffId: String) -> Unit = {},
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,9 +88,11 @@ fun PatientDetailContent(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onArchive: (PatientStatus) -> Unit,
+    careTeamActions: CareTeamActions = CareTeamActions(),
 ) {
-    // rememberSaveable keeps the dialog open across a screen rotation.
+    // rememberSaveable keeps the dialogs open across a screen rotation.
     var showArchiveDialog by rememberSaveable { mutableStateOf(false) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -93,6 +116,7 @@ fun PatientDetailContent(
         val patient = state.patient
         when {
             state.loading -> CircularProgressIndicator(Modifier.padding(padding).padding(24.dp))
+            state.accessDenied -> AccessDeniedMessage(Modifier.padding(padding))
             patient == null -> Text("Patient not found.", Modifier.padding(padding).padding(16.dp))
             else -> Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -125,6 +149,16 @@ fun PatientDetailContent(
                     DetailLine(kin.relationship, "${kin.name}, ${kin.phone}")
                 }
 
+                CareTeamSection(
+                    members = state.careTeam,
+                    canManage = state.canManageCareTeam,
+                    onRemove = careTeamActions.onRemove,
+                    onAddClick = {
+                        careTeamActions.onOpenAdd()
+                        showAddDialog = true
+                    },
+                )
+
                 // Archive, never delete (US-05). Outlined so it is less prominent than Edit.
                 OutlinedButton(
                     onClick = { showArchiveDialog = true },
@@ -132,6 +166,17 @@ fun PatientDetailContent(
                 ) { Text("Archive patient") }
             }
         }
+    }
+
+    if (showAddDialog) {
+        AddCareTeamDialog(
+            candidates = state.assignable,
+            onConfirm = { staffId ->
+                showAddDialog = false
+                careTeamActions.onAdd(staffId)
+            },
+            onDismiss = { showAddDialog = false },
+        )
     }
 
     if (showArchiveDialog) {
@@ -176,6 +221,83 @@ private fun ArchiveDialog(onConfirm: (PatientStatus) -> Unit, onDismiss: () -> U
     )
 }
 
+/**
+ * Who is caring for this patient (US-04). Everyone allowed to open the patient
+ * can see the team; only Admins and Clinicians on the team see Add/Remove.
+ */
+@Composable
+private fun CareTeamSection(
+    members: List<CareTeamMember>,
+    canManage: Boolean,
+    onRemove: (String) -> Unit,
+    onAddClick: () -> Unit,
+) {
+    Text(
+        "Care team",
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+    )
+    if (members.isEmpty()) Text("No one assigned yet")
+    members.forEach { member ->
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)) {
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                Text(member.displayName, style = MaterialTheme.typography.bodyLarge)
+                Text(member.role.label(), style = MaterialTheme.typography.labelMedium)
+            }
+            if (canManage) {
+                // The label names the person, so TalkBack says "Remove Nina Sample", not just "Remove".
+                TextButton(
+                    onClick = { onRemove(member.staffId) },
+                    modifier = Modifier.semantics { contentDescription = "Remove ${member.displayName}" },
+                ) { Text("Remove") }
+            }
+        }
+    }
+    if (canManage) {
+        OutlinedButton(
+            onClick = onAddClick,
+            modifier = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget),
+        ) { Text("Add to care team") }
+    }
+}
+
+/** Pick one active Clinician, Nurse or HCA to add. */
+@Composable
+private fun AddCareTeamDialog(
+    candidates: List<CareTeamMember>,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var choice by rememberSaveable { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add to care team") },
+        text = {
+            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
+                if (candidates.isEmpty()) Text("No other active clinical staff to add.")
+                candidates.forEach { person ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = MinTouchTarget)
+                            .selectable(selected = choice == person.staffId, role = Role.RadioButton) {
+                                choice = person.staffId
+                            },
+                    ) {
+                        RadioButton(selected = choice == person.staffId, onClick = null)
+                        Text("${person.displayName} (${person.role.label()})", Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { choice?.let(onConfirm) }, enabled = choice != null) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
 @Composable
 private fun DetailLine(label: String, value: String) {
     // One semantics node per line, so TalkBack reads "Phone, 07700 900123" together.
@@ -205,6 +327,8 @@ private fun PatientDetailPreview() {
                 loading = false,
                 patient = previewPatient,
                 nextOfKin = listOf(NextOfKin("k1", "preview", "Ben Example", "Son", "07700 900456")),
+                careTeam = listOf(CareTeamMember("s1", "Nina Sample", com.eastwest.hospicecare.data.entity.Role.NURSE)),
+                canManageCareTeam = true,
             ),
             onBack = {}, onEdit = {}, onArchive = {},
         )

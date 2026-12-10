@@ -28,10 +28,11 @@ class PatientListViewModelTest {
     private lateinit var patientDao: FakePatientDao
     private lateinit var repository: PatientRepository
     private lateinit var vm: PatientListViewModel
+    private lateinit var env: PatientTestEnv
 
     @Before
     fun setUp() {
-        val env = PatientTestEnv(clock)
+        env = PatientTestEnv(clock)
         env.loginAs(Role.RECEPTIONIST) // sees all active patients and can archive
         kinDao = env.kinDao
         patientDao = env.patientDao
@@ -68,7 +69,7 @@ class PatientListViewModelTest {
         assertEquals(2, vm.patients.value.size)
 
         // Archive through the detail screen's ViewModel, as a user would.
-        PatientDetailViewModel(repository, archive).archive(PatientStatus.DISCHARGED)
+        PatientDetailViewModel(repository, archive, env.policy, env.sessionManager).archive(PatientStatus.DISCHARGED)
 
         assertEquals(listOf(keep), vm.patients.value.map { it.id })
         // No hard delete: the row is still there, only its status changed.
