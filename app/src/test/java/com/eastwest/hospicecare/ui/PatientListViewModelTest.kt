@@ -4,9 +4,9 @@ import com.eastwest.hospicecare.data.NextOfKinDetails
 import com.eastwest.hospicecare.data.PatientDetails
 import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.data.SaveResult
+import com.eastwest.hospicecare.data.entity.Role
 import com.eastwest.hospicecare.data.entity.PatientStatus
 import com.eastwest.hospicecare.domain.MutableClock
-import com.eastwest.hospicecare.domain.SessionManager
 import com.eastwest.hospicecare.ui.patients.PatientDetailViewModel
 import com.eastwest.hospicecare.ui.patients.PatientListViewModel
 import kotlinx.coroutines.launch
@@ -28,13 +28,16 @@ class PatientListViewModelTest {
     private lateinit var patientDao: FakePatientDao
     private lateinit var repository: PatientRepository
     private lateinit var vm: PatientListViewModel
+    private lateinit var env: PatientTestEnv
 
     @Before
     fun setUp() {
-        kinDao = FakeNextOfKinDao()
-        patientDao = FakePatientDao(kinDao)
-        repository = PatientRepository(patientDao, kinDao, clock)
-        vm = PatientListViewModel(repository, SessionManager())
+        env = PatientTestEnv(clock)
+        env.loginAs(Role.RECEPTIONIST) // sees all active patients and can archive
+        kinDao = env.kinDao
+        patientDao = env.patientDao
+        repository = env.repository
+        vm = PatientListViewModel(repository, env.sessionManager, env.policy)
     }
 
     private suspend fun register(first: String, last: String, nhs: String): String {
@@ -66,7 +69,7 @@ class PatientListViewModelTest {
         assertEquals(2, vm.patients.value.size)
 
         // Archive through the detail screen's ViewModel, as a user would.
-        PatientDetailViewModel(repository, archive).archive(PatientStatus.DISCHARGED)
+        PatientDetailViewModel(repository, archive, env.policy, env.sessionManager).archive(PatientStatus.DISCHARGED)
 
         assertEquals(listOf(keep), vm.patients.value.map { it.id })
         // No hard delete: the row is still there, only its status changed.

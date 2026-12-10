@@ -4,12 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.data.entity.Patient
+import com.eastwest.hospicecare.domain.AccessDeniedException
+import com.eastwest.hospicecare.domain.Permission
+import com.eastwest.hospicecare.domain.PolicyCheck
 import com.eastwest.hospicecare.domain.SessionManager
 import com.eastwest.hospicecare.ui.common.formatEpochDay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -25,7 +29,25 @@ data class PatientListItem(
 class PatientListViewModel(
     repository: PatientRepository,
     private val sessionManager: SessionManager,
+    private val policy: PolicyCheck,
 ) : ViewModel() {
+
+    /**
+     * Role-aware navigation: hide what this role cannot do. This is convenience
+     * only; the repositories still check every call (US-10).
+     */
+    private fun can(permission: Permission): Boolean =
+        sessionManager.current.value?.let { policy.scopeFor(it.role, permission) } != null
+
+    /** Admin only: shows the "Staff" button (US-08). */
+    val canManageStaff: Boolean get() = can(Permission.STAFF_MANAGE)
+
+    /** Receptionist only: shows "Register patient" (matrix: only they can create). */
+    val canRegister: Boolean get() = can(Permission.PATIENT_CREATE)
+
+    private val _accessDenied = MutableStateFlow(false)
+    /** True if the repository refused to list patients at all. */
+    val accessDenied: StateFlow<Boolean> = _accessDenied.asStateFlow()
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
@@ -47,6 +69,12 @@ class PatientListViewModel(
     val patients: StateFlow<List<PatientListItem>> =
         combine(repository.observeActivePatients(), _query) { list, q -> list.filter { it.matches(q) } }
             .map { list -> list.map { it.toListItem() } }
+            // A denial becomes the "no access" message instead of crashing the app.
+            .catch { e ->
+                if (e !is AccessDeniedException) throw e
+                _accessDenied.value = true
+                emit(emptyList())
+            }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun onQueryChange(value: String) {
