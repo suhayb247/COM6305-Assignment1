@@ -41,3 +41,15 @@ data class Staff(
     // Overriding it means a stray log line or crash report cannot leak them (SR-10).
     override fun toString(): String = "Staff(id=$id, role=$role, status=$status)"
 }
+
+/**
+ * A staff account as the staff-management screen shows it (US-08, US-09): no
+ * password hash, salt or lockout counters, so those never reach the UI layer.
+ */
+data class StaffSummary(
+    val id: String,
+    val username: String,
+    val displayName: String,
+    val role: Role,
+    val status: StaffStatus,
+)

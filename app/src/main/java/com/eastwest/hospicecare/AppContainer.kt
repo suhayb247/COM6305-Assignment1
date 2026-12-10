@@ -3,6 +3,7 @@ package com.eastwest.hospicecare
 import android.content.Context
 import com.eastwest.hospicecare.data.AppDatabase
 import com.eastwest.hospicecare.data.PatientRepository
+import com.eastwest.hospicecare.data.StaffRepository
 import com.eastwest.hospicecare.domain.AuthService
 import com.eastwest.hospicecare.domain.PasswordPolicy
 import com.eastwest.hospicecare.domain.PolicyCheck
@@ -35,10 +36,13 @@ class AppContainer(context: Context) {
 
     val passwordPolicy: PasswordPolicy by lazy { PasswordPolicy() }
 
+    // One hasher for login and account creation.
+    private val passwordHasher: PasswordHasher by lazy { PasswordHasher() }
+
     val authService: AuthService by lazy {
         AuthService(
             staffDao = database.staffDao(),
-            hasher = PasswordHasher(),
+            hasher = passwordHasher,
             policy = passwordPolicy, // one shared copy of the blocklist
             clock = clock,
         )
@@ -56,6 +60,17 @@ class AppContainer(context: Context) {
             nextOfKinDao = database.nextOfKinDao(),
             careTeamDao = database.careTeamDao(),
             staffDao = database.staffDao(),
+            policy = policyCheck,
+            sessionManager = sessionManager,
+            clock = clock,
+        )
+    }
+
+    val staffRepository: StaffRepository by lazy {
+        StaffRepository(
+            staffDao = database.staffDao(),
+            hasher = passwordHasher,
+            passwordPolicy = passwordPolicy,
             policy = policyCheck,
             sessionManager = sessionManager,
             clock = clock,
