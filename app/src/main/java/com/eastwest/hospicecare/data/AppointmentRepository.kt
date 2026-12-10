@@ -1,6 +1,9 @@
 package com.eastwest.hospicecare.data
 
+import com.eastwest.hospicecare.audit.AuditAction
+import com.eastwest.hospicecare.audit.AuditLogger
 import com.eastwest.hospicecare.data.dao.AppointmentDao
+import com.eastwest.hospicecare.data.dao.CareTeamDao
 import com.eastwest.hospicecare.data.dao.PatientDao
 import com.eastwest.hospicecare.data.dao.StaffDao
 import com.eastwest.hospicecare.data.dao.VisitDao
@@ -8,13 +11,13 @@ import com.eastwest.hospicecare.data.entity.Appointment
 import com.eastwest.hospicecare.data.entity.AppointmentRow
 import com.eastwest.hospicecare.data.entity.AppointmentStatus
 import com.eastwest.hospicecare.data.entity.AppointmentType
+import com.eastwest.hospicecare.data.entity.AuditEntityType
 import com.eastwest.hospicecare.data.entity.CareTeamMember
 import com.eastwest.hospicecare.data.entity.PatientStatus
 import com.eastwest.hospicecare.domain.AccessDeniedException
 import com.eastwest.hospicecare.domain.AppointmentField
 import com.eastwest.hospicecare.domain.AppointmentRules
 import com.eastwest.hospicecare.domain.ConflictChecker
-import com.eastwest.hospicecare.domain.Decision
 import com.eastwest.hospicecare.domain.Permission
 import com.eastwest.hospicecare.domain.PolicyCheck
 import com.eastwest.hospicecare.domain.Scope
@@ -81,15 +84,21 @@ sealed interface BookingResult {
  * one the user may not see, so IDs cannot be probed.
  *
  * Nothing is deleted: cancel is a status change.
+ *
+ * Audit (US-18): book, reschedule and cancel each write one row with the
+ * appointment's ID, after the change is saved. Rejected bookings (rules,
+ * clashes) change nothing and write nothing.
  */
 class AppointmentRepository(
     private val appointmentDao: AppointmentDao,
     private val visitDao: VisitDao,
     private val patientDao: PatientDao,
     private val staffDao: StaffDao,
+    private val careTeamDao: CareTeamDao,
     private val policy: PolicyCheck,
     private val sessionManager: SessionManager,
     private val clock: Clock,
+    private val auditLogger: AuditLogger,
     private val conflictChecker: ConflictChecker = ConflictChecker { slot, excludeId ->
         appointmentDao.findClashes(slot.staffId, slot.patientId, slot.start, slot.end, excludeId)
     },
@@ -99,6 +108,10 @@ class AppointmentRepository(
 
     private suspend fun requirePermission(permission: Permission, patientId: String? = null, ownerStaffId: String? = null) =
         policy.require(session, permission, patientId, ownerStaffId).orThrow()
+
+    private suspend fun audit(action: AuditAction, appointmentId: String) = auditLogger.record(
+        session?.staffId, action, entityType = AuditEntityType.APPOINTMENT, entityId = appointmentId,
+    )
 
     /** Loads an appointment the user is about to act on; missing looks the same as denied. */
     private suspend fun load(id: String): Appointment =
@@ -156,6 +169,7 @@ class AppointmentRepository(
             updatedAt = now,
         )
         appointmentDao.insert(appointment)
+        audit(AuditAction.APPOINTMENT_BOOK, appointment.id)
         return BookingResult.Saved(appointment.id)
     }
 
@@ -186,6 +200,7 @@ class AppointmentRepository(
                 updatedAt = now, // id, status, createdBy and createdAt never change here
             ),
         )
+        audit(AuditAction.APPOINTMENT_RESCHEDULE, id)
         return BookingResult.Saved(id)
     }
 
@@ -201,16 +216,31 @@ class AppointmentRepository(
             return BookingResult.NotEditable
         }
         appointmentDao.update(existing.copy(status = AppointmentStatus.CANCELLED, updatedAt = clock.millis()))
+        audit(AuditAction.APPOINTMENT_CANCEL, id)
         return BookingResult.Saved(id)
     }
 
-    /** US-11 rules. Returns Invalid with every failing field, or null if all pass. */
+    /**
+     * US-11 rules. Returns Invalid with every failing field, or null if all pass.
+     *
+     * Care-team rule (R2 fix, 04-rbac-matrix.md "Changes in R2"): the booked staff
+     * member must be on the patient's care team. Otherwise a Receptionist could
+     * send a nurse to a patient whose record that nurse is not allowed to open.
+     * It is only checked once the staff member and patient are themselves valid,
+     * so the form shows one clear message per field. It applies to reschedules
+     * too: moving a booking re-checks the team as it is now.
+     */
     private suspend fun validate(draft: AppointmentDraft, now: Long, checkNotPast: Boolean): BookingResult.Invalid? {
         val errors = AppointmentRules.validateTimes(draft.start, draft.end, now, checkNotPast).toMutableMap()
-        AppointmentRules.validateStaff(staffDao.findById(draft.staffId))?.let { errors[AppointmentField.STAFF] = it }
+        val staffError = AppointmentRules.validateStaff(staffDao.findById(draft.staffId))
+        staffError?.let { errors[AppointmentField.STAFF] = it }
         val patient = patientDao.findById(draft.patientId)
-        if (patient == null || patient.status != PatientStatus.ACTIVE) {
+        val patientActive = patient != null && patient.status == PatientStatus.ACTIVE
+        if (!patientActive) {
             errors[AppointmentField.PATIENT] = "Choose an active patient"
+        }
+        if (staffError == null && patientActive && !careTeamDao.isMember(draft.patientId, draft.staffId)) {
+            errors[AppointmentField.STAFF] = AppointmentRules.NOT_ON_CARE_TEAM
         }
         (AppointmentRules.validateLocation(draft.location.trim()) as? ValidationResult.Invalid)
             ?.let { errors[AppointmentField.LOCATION] = it.message }
@@ -224,7 +254,8 @@ class AppointmentRepository(
         if (clashes.isEmpty()) return null
         return BookingResult.Conflict(
             clashes.map { row ->
-                val canSeePatient = policy.require(session, Permission.PATIENT_READ, row.patientId) is Decision.Allowed
+                // allows(), not require(): this only decides what to show, so a "no" is not audited as a denial.
+                val canSeePatient = policy.allows(session, Permission.PATIENT_READ, row.patientId)
                 Clash(
                     appointmentId = row.id,
                     startTime = row.startTime,

@@ -1,7 +1,10 @@
 package com.eastwest.hospicecare.data
 
 import android.database.sqlite.SQLiteConstraintException
+import com.eastwest.hospicecare.audit.AuditAction
+import com.eastwest.hospicecare.audit.AuditLogger
 import com.eastwest.hospicecare.data.dao.StaffDao
+import com.eastwest.hospicecare.data.entity.AuditEntityType
 import com.eastwest.hospicecare.data.entity.Role
 import com.eastwest.hospicecare.data.entity.Staff
 import com.eastwest.hospicecare.data.entity.StaffStatus
@@ -46,6 +49,7 @@ sealed interface StatusChangeResult {
  * trail always points at a real account (US-09).
  *
  * Nothing here logs. Usernames, emails and passwords never reach Logcat (SR-10).
+ * The audit trail (US-18) gets the account's ID only, never its username or email.
  */
 class StaffRepository(
     private val staffDao: StaffDao,
@@ -54,6 +58,7 @@ class StaffRepository(
     private val policy: PolicyCheck,
     private val sessionManager: SessionManager,
     private val clock: Clock,
+    private val auditLogger: AuditLogger,
 ) {
 
     private suspend fun requireStaffManage() =
@@ -113,6 +118,7 @@ class StaffRepository(
             )
             return try {
                 staffDao.insert(staff)
+                audit(AuditAction.STAFF_CREATE, staff.id)
                 CreateStaffResult.Created(staff.id)
             } catch (e: SQLiteConstraintException) {
                 // Two saves at the same moment: the unique index refused the second.
@@ -139,8 +145,13 @@ class StaffRepository(
             staff.status == StaffStatus.DISABLED -> StaffStatus.ACTIVE
             else -> return StatusChangeResult.Done // already enabled; nothing to change
         }
-        // TODO(US-18): audit the disable/enable action.
         staffDao.update(staff.copy(status = newStatus, updatedAt = clock.millis()))
+        audit(if (disabled) AuditAction.STAFF_DISABLE else AuditAction.STAFF_ENABLE, staffId)
         return StatusChangeResult.Done
     }
+
+    /** One SUCCESS row: the logged-in Admin acted on account [staffId]. */
+    private suspend fun audit(action: AuditAction, staffId: String) = auditLogger.record(
+        sessionManager.current.value?.staffId, action, entityType = AuditEntityType.STAFF, entityId = staffId,
+    )
 }

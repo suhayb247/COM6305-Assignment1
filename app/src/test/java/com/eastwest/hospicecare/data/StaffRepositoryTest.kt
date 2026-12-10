@@ -18,6 +18,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import com.eastwest.hospicecare.domain.testSessionManager
+import com.eastwest.hospicecare.audit.AuditLogger
+import com.eastwest.hospicecare.audit.FakeAuditLogDao
 
 /** US-08 (create) and US-09 (disable). All accounts and passwords are synthetic. */
 class StaffRepositoryTest {
@@ -26,10 +29,11 @@ class StaffRepositoryTest {
     private val dao = FakeStaffDao()
     private val clock = MutableClock()
     private val hasher = PasswordHasher(iterations = 1_000) // fast for tests
-    private val sessions = SessionManager()
-    private val auth = AuthService(dao, hasher, PasswordPolicy(), clock)
+    private val sessions = testSessionManager()
+    private val auth = AuthService(dao, hasher, PasswordPolicy(), clock, AuditLogger(FakeAuditLogDao(), clock))
     private val repo = StaffRepository(
         dao, hasher, PasswordPolicy(), PolicyCheck(isOnCareTeam = { _, _ -> false }), sessions, clock,
+        AuditLogger(FakeAuditLogDao(), clock),
     )
     private lateinit var adminId: String
 

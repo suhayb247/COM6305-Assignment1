@@ -1,5 +1,7 @@
 package com.eastwest.hospicecare.ui
 
+import com.eastwest.hospicecare.audit.AuditLogger
+import com.eastwest.hospicecare.audit.FakeAuditLogDao
 import com.eastwest.hospicecare.data.AppointmentRepository
 import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.data.VisitRepository
@@ -24,6 +26,7 @@ import com.eastwest.hospicecare.domain.FakeStaffDao
 import com.eastwest.hospicecare.domain.MutableClock
 import com.eastwest.hospicecare.domain.PolicyCheck
 import com.eastwest.hospicecare.domain.SessionManager
+import com.eastwest.hospicecare.domain.testSessionManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -229,17 +232,22 @@ class PatientTestEnv(val clock: Clock = MutableClock()) {
     val careTeamDao = FakeCareTeamDao(staffDao)
     val kinDao = FakeNextOfKinDao()
     val patientDao = FakePatientDao(kinDao, careTeamDao)
-    val sessionManager = SessionManager()
-    val policy = PolicyCheck(isOnCareTeam = { p, s -> careTeamDao.isMember(p, s) })
+    val auditDao = FakeAuditLogDao(staffNames = { staffDao.rows[it]?.displayName })
+    val audit = AuditLogger(auditDao, clock)
+    val sessionManager = testSessionManager(audit)
+    val policy = PolicyCheck(
+        isOnCareTeam = { p, s -> careTeamDao.isMember(p, s) },
+        onDenied = { actor, permission, patient -> audit.denied(actor, permission, patient) },
+    )
     val repository = PatientRepository(
-        patientDao, kinDao, careTeamDao, staffDao, policy, sessionManager, clock,
+        patientDao, kinDao, careTeamDao, staffDao, policy, sessionManager, clock, audit,
     )
     val appointmentDao = FakeAppointmentDao(patientDao, staffDao, careTeamDao)
     val visitDao = FakeVisitDao(appointmentDao)
     val appointments = AppointmentRepository(
-        appointmentDao, visitDao, patientDao, staffDao, policy, sessionManager, clock,
+        appointmentDao, visitDao, patientDao, staffDao, careTeamDao, policy, sessionManager, clock, audit,
     )
-    val visits = VisitRepository(visitDao, appointmentDao, policy, sessionManager, clock)
+    val visits = VisitRepository(visitDao, appointmentDao, policy, sessionManager, clock, audit)
 
     /** Adds the account (if new) and makes it the logged-in user. */
     fun loginAs(role: Role, id: String = role.name.lowercase()): Staff {

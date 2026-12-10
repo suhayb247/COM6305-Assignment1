@@ -69,6 +69,14 @@ fun LoginContent(
                 modifier = Modifier.semantics { heading() },
             )
             Text("Sign in with your work account", style = MaterialTheme.typography.bodyLarge)
+            state.notice?.let {
+                // Polite live region: TalkBack reads it out without interrupting.
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             LabeledTextField(
                 label = "Username",
                 value = state.username,

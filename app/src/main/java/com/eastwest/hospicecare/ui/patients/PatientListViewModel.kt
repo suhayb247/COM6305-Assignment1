@@ -42,6 +42,9 @@ class PatientListViewModel(
     /** Admin only: shows the "Staff" button (US-08). */
     val canManageStaff: Boolean get() = can(Permission.STAFF_MANAGE)
 
+    /** Admin only: shows the "Audit" button (US-18). */
+    val canReadAudit: Boolean get() = can(Permission.AUDIT_READ)
+
     /** Receptionist only: shows "Register patient" (matrix: only they can create). */
     val canRegister: Boolean get() = can(Permission.PATIENT_CREATE)
 
@@ -81,8 +84,8 @@ class PatientListViewModel(
         _query.value = value
     }
 
-    /** Logout: ending the session makes navigation clear the back stack (see AppNavHost). */
-    fun logout() = sessionManager.end()
+    /** Logout: ending the session makes navigation clear the back stack (see AppNavHost). Audited. */
+    fun logout() = sessionManager.logout()
 
     private fun Patient.matches(query: String): Boolean {
         val q = query.trim()

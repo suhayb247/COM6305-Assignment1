@@ -1,10 +1,13 @@
 package com.eastwest.hospicecare.data
 
 import android.database.sqlite.SQLiteConstraintException
+import com.eastwest.hospicecare.audit.AuditAction
+import com.eastwest.hospicecare.audit.AuditLogger
 import com.eastwest.hospicecare.data.dao.AppointmentDao
 import com.eastwest.hospicecare.data.dao.VisitDao
 import com.eastwest.hospicecare.data.entity.Appointment
 import com.eastwest.hospicecare.data.entity.AppointmentStatus
+import com.eastwest.hospicecare.data.entity.AuditEntityType
 import com.eastwest.hospicecare.data.entity.Visit
 import com.eastwest.hospicecare.domain.AccessDeniedException
 import com.eastwest.hospicecare.domain.AppointmentRules
@@ -48,6 +51,9 @@ sealed interface VisitResult {
  *
  * Times come from the device clock, not from the user, so a visit cannot be
  * backdated from the screen.
+ *
+ * Audit (US-18): check-in and check-out each write one row with the visit's ID.
+ * The outcome notes are clinical text and never go near the audit trail.
  */
 class VisitRepository(
     private val visitDao: VisitDao,
@@ -55,12 +61,17 @@ class VisitRepository(
     private val policy: PolicyCheck,
     private val sessionManager: SessionManager,
     private val clock: Clock,
+    private val auditLogger: AuditLogger,
 ) {
 
     private val session get() = sessionManager.current.value
 
     private suspend fun requireFor(permission: Permission, appointment: Appointment) =
         policy.require(session, permission, appointment.patientId, appointment.staffId).orThrow()
+
+    private suspend fun audit(action: AuditAction, visitId: String) = auditLogger.record(
+        session?.staffId, action, entityType = AuditEntityType.VISIT, entityId = visitId,
+    )
 
     private suspend fun load(appointmentId: String): Appointment =
         appointmentDao.findById(appointmentId) ?: throw AccessDeniedException("Not permitted")
@@ -93,7 +104,9 @@ class VisitRepository(
         }
         if (visitDao.findForAppointment(appointmentId) != null) return VisitResult.Rejected(ALREADY_CHECKED_IN)
         return try {
-            visitDao.insert(Visit(id = UUID.randomUUID().toString(), appointmentId = appointmentId, checkIn = clock.millis()))
+            val visit = Visit(id = UUID.randomUUID().toString(), appointmentId = appointmentId, checkIn = clock.millis())
+            visitDao.insert(visit)
+            audit(AuditAction.VISIT_CHECK_IN, visit.id)
             VisitResult.Done
         } catch (e: SQLiteConstraintException) {
             // Backstop: the unique index caught a second check-in made at the same moment.
@@ -122,6 +135,7 @@ class VisitRepository(
             visit.copy(checkOut = now, outcome = notes),
             appointment.copy(status = AppointmentStatus.COMPLETED, updatedAt = now),
         )
+        audit(AuditAction.VISIT_CHECK_OUT, visit.id)
         return VisitResult.Done
     }
 
