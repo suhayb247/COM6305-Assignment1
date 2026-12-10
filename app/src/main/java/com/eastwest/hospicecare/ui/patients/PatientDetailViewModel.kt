@@ -30,6 +30,8 @@ data class PatientDetailUiState(
     /** Staff who could be added; filled when the "Add" dialog opens. */
     val assignable: List<CareTeamMember> = emptyList(),
     val canManageCareTeam: Boolean = false,
+    val canEdit: Boolean = false,
+    val canArchive: Boolean = false,
 )
 
 /**
@@ -46,13 +48,20 @@ class PatientDetailViewModel(
     private val sessionManager: SessionManager,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(PatientDetailUiState(canManageCareTeam = can(Permission.CARE_TEAM_MANAGE)))
+    private val _state = MutableStateFlow(permissionFlags())
     val state: StateFlow<PatientDetailUiState> = _state.asStateFlow()
 
     private var careTeamJob: Job? = null
 
     private fun can(permission: Permission): Boolean =
         sessionManager.current.value?.let { policy.scopeFor(it.role, permission) } != null
+
+    // Which buttons to show for this role (role-aware UI; the repository still decides).
+    private fun permissionFlags() = PatientDetailUiState(
+        canManageCareTeam = can(Permission.CARE_TEAM_MANAGE),
+        canEdit = can(Permission.PATIENT_UPDATE),
+        canArchive = can(Permission.PATIENT_ARCHIVE),
+    )
 
     /**
      * Called each time the screen is shown, not just once, so returning from the

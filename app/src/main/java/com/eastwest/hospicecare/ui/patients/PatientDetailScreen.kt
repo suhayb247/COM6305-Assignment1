@@ -104,7 +104,7 @@ fun PatientDetailContent(
                     }
                 },
                 actions = {
-                    if (state.patient != null) {
+                    if (state.patient != null && state.canEdit) {
                         IconButton(onClick = onEdit) {
                             Icon(painterResource(R.drawable.ic_edit), contentDescription = "Edit patient")
                         }
@@ -160,10 +160,13 @@ fun PatientDetailContent(
                 )
 
                 // Archive, never delete (US-05). Outlined so it is less prominent than Edit.
-                OutlinedButton(
-                    onClick = { showArchiveDialog = true },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget).padding(top = 16.dp),
-                ) { Text("Archive patient") }
+                // Receptionist only (matrix); hidden for everyone else.
+                if (state.canArchive) {
+                    OutlinedButton(
+                        onClick = { showArchiveDialog = true },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget).padding(top = 16.dp),
+                    ) { Text("Archive patient") }
+                }
             }
         }
     }
@@ -329,6 +332,8 @@ private fun PatientDetailPreview() {
                 nextOfKin = listOf(NextOfKin("k1", "preview", "Ben Example", "Son", "07700 900456")),
                 careTeam = listOf(CareTeamMember("s1", "Nina Sample", com.eastwest.hospicecare.data.entity.Role.NURSE)),
                 canManageCareTeam = true,
+                canEdit = true,
+                canArchive = true,
             ),
             onBack = {}, onEdit = {}, onArchive = {},
         )

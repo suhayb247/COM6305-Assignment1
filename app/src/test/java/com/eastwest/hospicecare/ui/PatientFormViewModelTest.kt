@@ -27,6 +27,7 @@ class PatientFormViewModelTest {
     private lateinit var kinDao: FakeNextOfKinDao
     private lateinit var patientDao: FakePatientDao
     private lateinit var repository: PatientRepository
+    private lateinit var env: PatientTestEnv
 
     private val valid = mapOf(
         PatientField.FIRST_NAME to "Ada",
@@ -44,14 +45,15 @@ class PatientFormViewModelTest {
 
     @Before
     fun setUp() {
-        val env = PatientTestEnv(clock)
+        env = PatientTestEnv(clock)
         env.loginAs(Role.RECEPTIONIST) // registers and edits patients (RBAC matrix)
         kinDao = env.kinDao
         patientDao = env.patientDao
         repository = env.repository
     }
 
-    private fun newForm(id: String? = null) = PatientFormViewModel(repository, clock, id)
+    private fun newForm(id: String? = null) =
+        PatientFormViewModel(repository, clock, id, env.policy, env.sessionManager)
 
     private fun PatientFormViewModel.fill(values: Map<PatientField, String>) =
         values.forEach { (field, value) -> onChange(field, value) }
