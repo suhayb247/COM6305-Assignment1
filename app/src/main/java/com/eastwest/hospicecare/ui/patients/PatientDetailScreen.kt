@@ -56,6 +56,7 @@ fun PatientDetailScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onArchived: () -> Unit,
+    onAppointments: () -> Unit = {},
 ) {
     // Reload every time this screen enters composition, including coming back from Edit.
     LaunchedEffect(Unit) { viewModel.load() }
@@ -66,6 +67,7 @@ fun PatientDetailScreen(
         onBack = onBack,
         onEdit = onEdit,
         onArchive = { viewModel.archive(it) },
+        onAppointments = onAppointments,
         careTeamActions = CareTeamActions(
             onOpenAdd = viewModel::loadAssignable,
             onAdd = { viewModel.addToCareTeam(it) },
@@ -89,6 +91,7 @@ fun PatientDetailContent(
     onEdit: () -> Unit,
     onArchive: (PatientStatus) -> Unit,
     careTeamActions: CareTeamActions = CareTeamActions(),
+    onAppointments: () -> Unit = {},
 ) {
     // rememberSaveable keeps the dialogs open across a screen rotation.
     var showArchiveDialog by rememberSaveable { mutableStateOf(false) }
@@ -158,6 +161,13 @@ fun PatientDetailContent(
                         showAddDialog = true
                     },
                 )
+
+                // This patient's appointments (US-11). Shown to every role that can open the
+                // patient; the appointment list is scoped again by the repository.
+                OutlinedButton(
+                    onClick = onAppointments,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget),
+                ) { Text("Appointments") }
 
                 // Archive, never delete (US-05). Outlined so it is less prominent than Edit.
                 // Receptionist only (matrix); hidden for everyone else.

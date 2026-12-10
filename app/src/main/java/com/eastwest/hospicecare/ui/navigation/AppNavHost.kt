@@ -20,6 +20,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.eastwest.hospicecare.AppContainer
+import com.eastwest.hospicecare.ui.appointments.AppointmentDetailScreen
+import com.eastwest.hospicecare.ui.appointments.AppointmentDetailViewModel
+import com.eastwest.hospicecare.ui.appointments.AppointmentFormScreen
+import com.eastwest.hospicecare.ui.appointments.AppointmentFormViewModel
+import com.eastwest.hospicecare.ui.appointments.AppointmentListScreen
+import com.eastwest.hospicecare.ui.appointments.AppointmentListViewModel
 import com.eastwest.hospicecare.ui.login.LoginScreen
 import com.eastwest.hospicecare.ui.login.LoginViewModel
 import com.eastwest.hospicecare.ui.patients.PatientDetailScreen
@@ -45,12 +51,24 @@ object Routes {
     const val PATIENT_FORM = "patientForm?id={id}"
     const val STAFF = "staff"
     const val STAFF_FORM = "staffForm"
+    const val APPOINTMENTS = "appointments?patientId={patientId}"
+    const val APPOINTMENT_DETAIL = "appointment/{id}"
+    const val APPOINTMENT_FORM = "appointmentForm?id={id}&patientId={patientId}"
 
     fun patientDetail(id: String) = "patient/$id"
     fun patientForm(id: String? = null) = if (id == null) "patientForm" else "patientForm?id=$id"
+    fun appointments(patientId: String? = null) =
+        if (patientId == null) "appointments" else "appointments?patientId=$patientId"
+    fun appointmentDetail(id: String) = "appointment/$id"
+    fun appointmentForm(id: String? = null, patientId: String? = null): String {
+        val query = listOfNotNull(id?.let { "id=$it" }, patientId?.let { "patientId=$it" }).joinToString("&")
+        return if (query.isEmpty()) "appointmentForm" else "appointmentForm?$query"
+    }
 
     /** Screens that show patient or staff data and so need someone logged in. */
-    val protectedRoutes = setOf(PATIENTS, PATIENT_DETAIL, PATIENT_FORM, STAFF, STAFF_FORM)
+    val protectedRoutes = setOf(
+        PATIENTS, PATIENT_DETAIL, PATIENT_FORM, STAFF, STAFF_FORM, APPOINTMENTS, APPOINTMENT_DETAIL, APPOINTMENT_FORM,
+    )
 }
 
 /**
@@ -127,6 +145,86 @@ fun AppNavHost(container: AppContainer, navController: NavHostController = remem
                 onOpenPatient = { navController.navigate(Routes.patientDetail(it)) },
                 onRegister = { navController.navigate(Routes.patientForm()) },
                 onManageStaff = { navController.navigate(Routes.STAFF) },
+                onAppointments = { navController.navigate(Routes.appointments()) },
+            )
+        }
+
+        // Appointments and visits (US-11, US-12, US-13). Every role can open the list;
+        // AppointmentRepository decides which appointments each one sees.
+        composable(
+            Routes.APPOINTMENTS,
+            arguments = listOf(optionalString("patientId")),
+        ) { backStackEntry ->
+            val patientId = backStackEntry.arguments?.getString("patientId")
+            val vm: AppointmentListViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        AppointmentListViewModel(
+                            container.appointmentRepository, container.patientRepository, container.sessionManager,
+                            container.policyCheck, container.clock, patientId,
+                        )
+                    }
+                },
+            )
+            AppointmentListScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                onOpen = { navController.navigate(Routes.appointmentDetail(it)) },
+                onBook = { navController.navigate(Routes.appointmentForm(patientId = it)) },
+            )
+        }
+
+        composable(
+            Routes.APPOINTMENT_DETAIL,
+            arguments = listOf(navArgument("id") { type = NavType.StringType }),
+        ) { backStackEntry ->
+            val id = backStackEntry.arguments?.getString("id").orEmpty()
+            val vm: AppointmentDetailViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        AppointmentDetailViewModel(
+                            container.appointmentRepository, container.visitRepository, id,
+                            container.policyCheck, container.sessionManager, container.clock,
+                        )
+                    }
+                },
+            )
+            AppointmentDetailScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                onEdit = { navController.navigate(Routes.appointmentForm(id = id)) },
+            )
+        }
+
+        composable(
+            Routes.APPOINTMENT_FORM,
+            arguments = listOf(optionalString("id"), optionalString("patientId")),
+        ) { backStackEntry ->
+            val id = backStackEntry.arguments?.getString("id")
+            val patientId = backStackEntry.arguments?.getString("patientId")
+            val vm: AppointmentFormViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        AppointmentFormViewModel(
+                            container.appointmentRepository, container.patientRepository, container.clock,
+                            id, patientId, container.policyCheck, container.sessionManager,
+                        )
+                    }
+                },
+            )
+            AppointmentFormScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                onSaved = { savedId ->
+                    if (id == null) {
+                        // New booking: show it; Back then returns to the list, not the form.
+                        navController.navigate(Routes.appointmentDetail(savedId)) {
+                            popUpTo(Routes.APPOINTMENT_FORM) { inclusive = true }
+                        }
+                    } else {
+                        navController.popBackStack() // back to the detail screen, which reloads
+                    }
+                },
             )
         }
 
@@ -174,6 +272,7 @@ fun AppNavHost(container: AppContainer, navController: NavHostController = remem
                 viewModel = vm,
                 onBack = { navController.popBackStack() },
                 onEdit = { navController.navigate(Routes.patientForm(id)) },
+                onAppointments = { navController.navigate(Routes.appointments(id)) },
                 onArchived = { navController.popBackStack(Routes.PATIENTS, inclusive = false) },
             )
         }
@@ -214,4 +313,11 @@ fun AppNavHost(container: AppContainer, navController: NavHostController = remem
             )
         }
     }
+}
+
+/** A route argument that may be left out (null when absent). */
+private fun optionalString(name: String) = navArgument(name) {
+    type = NavType.StringType
+    nullable = true
+    defaultValue = null
 }
