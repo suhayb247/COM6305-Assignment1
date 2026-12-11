@@ -32,6 +32,9 @@ data class PatientDetailUiState(
     val canManageCareTeam: Boolean = false,
     val canEdit: Boolean = false,
     val canArchive: Boolean = false,
+    /** Show the "Care records" section (US-14). Never true for Receptionist or Admin. */
+    val canReadCareRecords: Boolean = false,
+    val canReadCarePlan: Boolean = false,
 )
 
 /**
@@ -61,6 +64,8 @@ class PatientDetailViewModel(
         canManageCareTeam = can(Permission.CARE_TEAM_MANAGE),
         canEdit = can(Permission.PATIENT_UPDATE),
         canArchive = can(Permission.PATIENT_ARCHIVE),
+        canReadCareRecords = can(Permission.CARE_RECORD_READ),
+        canReadCarePlan = can(Permission.CARE_PLAN_READ),
     )
 
     /**

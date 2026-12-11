@@ -3,8 +3,6 @@ package com.eastwest.hospicecare.data
 import com.eastwest.hospicecare.data.entity.PatientStatus
 import com.eastwest.hospicecare.data.entity.Role
 import com.eastwest.hospicecare.domain.AccessDeniedException
-import com.eastwest.hospicecare.domain.Decision
-import com.eastwest.hospicecare.domain.Permission
 import com.eastwest.hospicecare.ui.PatientTestEnv
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -119,11 +117,10 @@ class PatientRepositoryRbacTest {
     @Test
     fun receptionist_cannotReadCareData_orManageCareTeam() = runTest {
         env.loginAs(Role.RECEPTIONIST)
-        // Care records arrive in R3 (US-14); until then the policy check is what a
-        // care-record repository will call, so prove it says no here.
-        listOf(Permission.CARE_RECORD_READ, Permission.CARE_PLAN_READ).forEach {
-            assertTrue(env.policy.require(env.sessionManager.current.value, it, onTeam) is Decision.Denied)
-        }
+        // Deferred from R2: now checked on the care record repository itself (R3).
+        // CareRecordRepositoryRbacTest tries every one of its calls.
+        assertDenied { env.careRecords.observeTimeline(onTeam).first() }
+        assertDenied { env.careRecords.getCarePlan(onTeam) }
         assertDenied { repo.addToCareTeam(onTeam, "nurse-1") }
         assertDenied { repo.assignableStaff(onTeam) }
     }

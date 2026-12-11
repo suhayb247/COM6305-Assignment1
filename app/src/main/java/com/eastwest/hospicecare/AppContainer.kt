@@ -6,6 +6,7 @@ import com.eastwest.hospicecare.audit.AuditLogger
 import com.eastwest.hospicecare.data.AppDatabase
 import com.eastwest.hospicecare.data.AppointmentRepository
 import com.eastwest.hospicecare.data.AuditRepository
+import com.eastwest.hospicecare.data.CareRecordRepository
 import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.data.StaffRepository
 import com.eastwest.hospicecare.data.VisitRepository
@@ -131,6 +132,17 @@ class AppContainer(context: Context) {
     // Reading the audit trail: Administrator only (AUDIT_READ).
     val auditRepository: AuditRepository by lazy {
         AuditRepository(database.auditLogDao(), policyCheck, sessionManager)
+    }
+
+    // Care records and the care plan (US-14 to US-16). Insert-only: amendments add versions.
+    val careRecordRepository: CareRecordRepository by lazy {
+        CareRecordRepository(
+            dao = database.careRecordDao(),
+            policy = policyCheck,
+            sessionManager = sessionManager,
+            clock = clock,
+            auditLogger = auditLogger,
+        )
     }
 
     val visitRepository: VisitRepository by lazy {
