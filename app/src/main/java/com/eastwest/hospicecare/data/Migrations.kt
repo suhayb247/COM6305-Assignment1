@@ -79,3 +79,28 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_log_action` ON `audit_log` (`action`)")
     }
 }
+
+/**
+ * v4 -> v5: adds the versioned care_record table (US-14, US-15, US-16, R3).
+ * Existing rows are untouched and the table starts empty. It references patient,
+ * staff and itself (supersedesId), all of which exist already. The UNIQUE index on
+ * supersedesId means a version can be replaced only once (a straight history).
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `care_record` (" +
+                "`id` TEXT NOT NULL, `patientId` TEXT NOT NULL, `authorId` TEXT NOT NULL, `type` TEXT NOT NULL, " +
+                "`content` TEXT NOT NULL, `painScore` INTEGER, `version` INTEGER NOT NULL, `supersedesId` TEXT, " +
+                "`createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                "FOREIGN KEY(`patientId`) REFERENCES `patient`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , " +
+                "FOREIGN KEY(`authorId`) REFERENCES `staff`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , " +
+                "FOREIGN KEY(`supersedesId`) REFERENCES `care_record`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_care_record_patientId_createdAt` ON `care_record` (`patientId`, `createdAt`)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_care_record_authorId` ON `care_record` (`authorId`)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_care_record_supersedesId` ON `care_record` (`supersedesId`)")
+    }
+}

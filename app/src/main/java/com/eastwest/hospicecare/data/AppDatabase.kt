@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.eastwest.hospicecare.data.dao.AppointmentDao
 import com.eastwest.hospicecare.data.dao.AuditLogDao
+import com.eastwest.hospicecare.data.dao.CareRecordDao
 import com.eastwest.hospicecare.data.dao.CareTeamDao
 import com.eastwest.hospicecare.data.dao.NextOfKinDao
 import com.eastwest.hospicecare.data.dao.PatientDao
@@ -13,6 +14,7 @@ import com.eastwest.hospicecare.data.dao.StaffDao
 import com.eastwest.hospicecare.data.dao.VisitDao
 import com.eastwest.hospicecare.data.entity.Appointment
 import com.eastwest.hospicecare.data.entity.AuditLog
+import com.eastwest.hospicecare.data.entity.CareRecord
 import com.eastwest.hospicecare.data.entity.CareTeam
 import com.eastwest.hospicecare.data.entity.NextOfKin
 import com.eastwest.hospicecare.data.entity.Patient
@@ -24,16 +26,16 @@ import com.eastwest.hospicecare.data.entity.Visit
  * an encrypted open-helper factory to [build]; entities and DAOs stay the same.
  *
  * Each table in the data model arrives with its release, with a version bump and
- * a migration (care records follow in R3).
+ * a migration.
  */
 @Database(
     entities = [
         Staff::class, Patient::class, NextOfKin::class, CareTeam::class, Appointment::class, Visit::class,
-        AuditLog::class,
+        AuditLog::class, CareRecord::class,
     ],
     // 2: care_team table (US-04). 3: appointment and visit tables (US-11 to US-13).
-    // 4: audit_log table (US-18). See Migrations.kt.
-    version = 4,
+    // 4: audit_log table (US-18). 5: care_record table (US-14 to US-16). See Migrations.kt.
+    version = 5,
     exportSchema = true, // writes app/schemas/<version>.json (see app/build.gradle.kts)
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -44,6 +46,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun appointmentDao(): AppointmentDao
     abstract fun visitDao(): VisitDao
     abstract fun auditLogDao(): AuditLogDao
+    abstract fun careRecordDao(): CareRecordDao
 
     companion object {
         private const val DB_NAME = "hospicecare.db"
@@ -58,7 +61,7 @@ abstract class AppDatabase : RoomDatabase() {
          */
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DB_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4) // upgrade older installs without losing data
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5) // upgrade older installs without losing data
                 .build()
     }
 }
