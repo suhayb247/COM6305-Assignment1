@@ -34,4 +34,13 @@ enum class AuditAction {
     APPOINTMENT_CANCEL,
     VISIT_CHECK_IN,
     VISIT_CHECK_OUT,
+
+    // Care records (US-14, US-15, US-16). The entity is the new version's ID;
+    // the clinical content never goes into the audit trail.
+    /** A new observation, symptom or note (version 1). */
+    CARE_RECORD_CREATE,
+    /** A new version of a symptom or note (US-15). */
+    CARE_RECORD_AMEND,
+    /** A new version of the care plan, including its first one (US-16). */
+    CARE_PLAN_UPDATE,
 }
