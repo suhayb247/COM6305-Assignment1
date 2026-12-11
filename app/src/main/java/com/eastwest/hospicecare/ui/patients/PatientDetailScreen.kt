@@ -57,6 +57,8 @@ fun PatientDetailScreen(
     onEdit: () -> Unit,
     onArchived: () -> Unit,
     onAppointments: () -> Unit = {},
+    onCareRecords: () -> Unit = {},
+    onCarePlan: () -> Unit = {},
 ) {
     // Reload every time this screen enters composition, including coming back from Edit.
     LaunchedEffect(Unit) { viewModel.load() }
@@ -68,6 +70,8 @@ fun PatientDetailScreen(
         onEdit = onEdit,
         onArchive = { viewModel.archive(it) },
         onAppointments = onAppointments,
+        onCareRecords = onCareRecords,
+        onCarePlan = onCarePlan,
         careTeamActions = CareTeamActions(
             onOpenAdd = viewModel::loadAssignable,
             onAdd = { viewModel.addToCareTeam(it) },
@@ -92,6 +96,8 @@ fun PatientDetailContent(
     onArchive: (PatientStatus) -> Unit,
     careTeamActions: CareTeamActions = CareTeamActions(),
     onAppointments: () -> Unit = {},
+    onCareRecords: () -> Unit = {},
+    onCarePlan: () -> Unit = {},
 ) {
     // rememberSaveable keeps the dialogs open across a screen rotation.
     var showArchiveDialog by rememberSaveable { mutableStateOf(false) }
@@ -168,6 +174,13 @@ fun PatientDetailContent(
                     onClick = onAppointments,
                     modifier = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget),
                 ) { Text("Appointments") }
+
+                // Care records and care plan (US-14 to US-16). Only for roles with
+                // CARE_RECORD_READ (Clinician, Nurse, HCA): a Receptionist or Admin
+                // never sees the section, and CareRecordRepository refuses them anyway.
+                if (state.canReadCareRecords) {
+                    CareRecordsSection(state.canReadCarePlan, onCareRecords, onCarePlan)
+                }
 
                 // Archive, never delete (US-05). Outlined so it is less prominent than Edit.
                 // Receptionist only (matrix); hidden for everyone else.
@@ -274,6 +287,25 @@ private fun CareTeamSection(
     }
 }
 
+@Composable
+private fun CareRecordsSection(canReadCarePlan: Boolean, onCareRecords: () -> Unit, onCarePlan: () -> Unit) {
+    Text(
+        "Care records",
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+    )
+    OutlinedButton(
+        onClick = onCareRecords,
+        modifier = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget),
+    ) { Text("Observations, symptoms and notes") }
+    if (canReadCarePlan) {
+        OutlinedButton(
+            onClick = onCarePlan,
+            modifier = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget),
+        ) { Text("Care plan") }
+    }
+}
+
 /** Pick one active Clinician, Nurse or HCA to add. */
 @Composable
 private fun AddCareTeamDialog(
@@ -344,6 +376,23 @@ private fun PatientDetailPreview() {
                 canManageCareTeam = true,
                 canEdit = true,
                 canArchive = true,
+            ),
+            onBack = {}, onEdit = {}, onArchive = {},
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Patient detail, Nurse (care records section)")
+@Composable
+private fun PatientDetailNursePreview() {
+    HospiceCareTheme {
+        PatientDetailContent(
+            state = PatientDetailUiState(
+                loading = false,
+                patient = previewPatient,
+                canEdit = true,
+                canReadCareRecords = true,
+                canReadCarePlan = true,
             ),
             onBack = {}, onEdit = {}, onArchive = {},
         )
