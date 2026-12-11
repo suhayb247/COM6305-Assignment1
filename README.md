@@ -26,3 +26,17 @@ An offline-first Android app (Kotlin, Jetpack Compose, Room + SQLCipher) for aut
 
 ## Build
 Android Studio (latest stable), minSdk 26. Open the project and run the `app` configuration. Release signing keys are never committed; CI signs using GitHub Secrets.
+
+## Security notes for developers
+
+### Encrypted database (US-17)
+`hospicecare.db` is encrypted with SQLCipher (AES-256). Its random 32-byte passphrase is wrapped with an AES-256-GCM key in Android Keystore (StrongBox where available) and saved only as ciphertext in `noBackupFilesDir`. An existing plaintext database from R1/R2 is encrypted in place on the first start of this build. If the Keystore key is lost, the app shows an error screen and never opens an unencrypted database. Clearing the app's data deletes the records and the key together, and the app then starts fresh.
+
+### Screenshots and FLAG_SECURE (SR-12)
+Every screen sets `FLAG_SECURE`: screenshots, screen recording and the recent-apps thumbnail are blocked, in debug builds too. To take evidence screenshots, install a debug build with the override:
+
+```
+./gradlew :app:installDebug -Phospicecare.allowScreenCapture=true
+```
+
+Reinstall without the flag (`./gradlew :app:installDebug`) when you have finished. Release builds ignore the flag and always block capture. Run the unit tests without the flag: `ScreenSecurityTest` checks the default is off.
