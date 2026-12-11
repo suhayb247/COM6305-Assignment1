@@ -3,6 +3,7 @@ package com.eastwest.hospicecare.audit
 import com.eastwest.hospicecare.data.AppointmentDraft
 import com.eastwest.hospicecare.data.AppointmentTestFixture
 import com.eastwest.hospicecare.data.BookingResult
+import com.eastwest.hospicecare.data.CareRecordResult
 import com.eastwest.hospicecare.data.CreateStaffResult
 import com.eastwest.hospicecare.data.NextOfKinDetails
 import com.eastwest.hospicecare.data.PatientDetails
@@ -11,10 +12,15 @@ import com.eastwest.hospicecare.data.StaffRepository
 import com.eastwest.hospicecare.data.assertDenied
 import com.eastwest.hospicecare.data.entity.AppointmentType
 import com.eastwest.hospicecare.data.entity.AuditLog
+import com.eastwest.hospicecare.data.entity.CareRecordType
+import com.eastwest.hospicecare.data.entity.CareTeam
 import com.eastwest.hospicecare.data.entity.PatientStatus
 import com.eastwest.hospicecare.data.entity.Role
 import com.eastwest.hospicecare.domain.AuthService
+import com.eastwest.hospicecare.domain.CarePlanInput
+import com.eastwest.hospicecare.domain.ObservationInput
 import com.eastwest.hospicecare.domain.PasswordPolicy
+import com.eastwest.hospicecare.domain.PlaceOfCare
 import com.eastwest.hospicecare.domain.Permission
 import com.eastwest.hospicecare.security.PasswordHasher
 import kotlinx.coroutines.test.runTest
@@ -62,10 +68,20 @@ class AuditPrivacyTest {
     private val wrongPassword = "marmalade sunrise 77"
     private val location = "Room 4, Larkspur Ward"
     private val outcome = "Breathless overnight; morphine dose reviewed"
+    private val breathing = "Cheyne-Stokes pattern noted"
+    private val nutrition = "Taking sips of Fortisip only"
+    private val symptom = "Terminal agitation increasing"
+    private val note = "Daughter Yarrow asked about syringe driver"
+    private val amendedNote = "Daughter asked about syringe driver; Levomepromazine discussed"
+    private val goals = "Remain at home with Oramorph for breakthrough pain"
+    private val wishes = "Wishes to hear Vaughan Williams; DNACPR in place"
 
     private val sensitive get() = listOf(
         firstName, lastName, nhs, phone, address, kinName, kinPhone, username, email, staffName,
         password, wrongPassword, location, outcome, "Morphine", "Breathless",
+        breathing, nutrition, symptom, note, amendedNote, goals, wishes,
+        "Cheyne", "Fortisip", "agitation", "syringe", "Levomepromazine", "Oramorph", "Vaughan", "DNACPR",
+        "Pain score", "Preferred place", "End-of-life",
     )
 
     @Before
@@ -109,7 +125,25 @@ class AuditPrivacyTest {
         f.clock.advanceMinutes(30)
         f.visits.checkOut(appointmentId, outcome)
 
+        // Care records (US-14 to US-16): every type, an amendment and two plan versions.
+        env.careTeamDao.insert(CareTeam(patientId, "nurse-1"))
+        env.careTeamDao.insert(CareTeam(patientId, "clinician-1"))
+        env.loginAs(Role.HCA, "hca-1")
+        env.careRecords.addObservation(patientId, ObservationInput(7, breathing, nutrition, outcome))
+        env.loginAs(Role.NURSE, "nurse-1")
+        env.careRecords.addEntry(patientId, CareRecordType.SYMPTOM, symptom)
+        val noteId = (env.careRecords.addEntry(patientId, CareRecordType.NOTE, note) as CareRecordResult.Saved).recordId
+        env.careRecords.amendEntry(noteId, amendedNote)
+        env.loginAs(Role.CLINICIAN, "clinician-1")
+        val plan = CarePlanInput(goals, PlaceOfCare.HOME, wishes)
+        val planId = (env.careRecords.saveCarePlan(patientId, plan, null) as CareRecordResult.Saved).recordId
+        env.careRecords.saveCarePlan(patientId, plan.copy(goals = "$goals; $symptom"), planId)
+
         // Denials, logout and archive.
+        env.loginAs(Role.RECEPTIONIST)
+        assertDenied { env.careRecords.history(noteId) }
+        env.loginAs(Role.ADMIN)
+        assertDenied { env.careRecords.getCarePlan(patientId) }
         env.loginAs(Role.RECEPTIONIST)
         assertDenied { f.visits.checkOut(appointmentId, outcome) }
         env.loginAs(Role.NURSE, "nurse-2")
@@ -120,6 +154,7 @@ class AuditPrivacyTest {
 
         val rows = env.auditDao.rows
         assertCoversEveryAction(rows)
+        assertEquals("care records written", 6, env.careRecordDao.rows.size)
         rows.forEach { assertNoSensitiveText(it); assertOnlyKnownCodesAndIds(it) }
     }
 
@@ -147,7 +182,7 @@ class AuditPrivacyTest {
         assertTrue("unknown action ${row.action}", row.action in codes)
 
         val ids = env.staffDao.rows.keys + env.patientDao.rows.keys + env.appointmentDao.rows.keys +
-            env.visitDao.rows.keys
+            env.visitDao.rows.keys + env.careRecordDao.rows.map { it.id }
         row.actorId?.let { assertTrue("actor is not a staff ID: $it", it in env.staffDao.rows.keys) }
         row.entityId?.let { id ->
             val parts = id.split("/") // a care-team link is "patientId/staffId"

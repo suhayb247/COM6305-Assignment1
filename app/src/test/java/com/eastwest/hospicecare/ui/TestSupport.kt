@@ -3,9 +3,11 @@ package com.eastwest.hospicecare.ui
 import com.eastwest.hospicecare.audit.AuditLogger
 import com.eastwest.hospicecare.audit.FakeAuditLogDao
 import com.eastwest.hospicecare.data.AppointmentRepository
+import com.eastwest.hospicecare.data.CareRecordRepository
 import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.data.VisitRepository
 import com.eastwest.hospicecare.data.dao.AppointmentDao
+import com.eastwest.hospicecare.data.dao.CareRecordDao
 import com.eastwest.hospicecare.data.dao.CareTeamDao
 import com.eastwest.hospicecare.data.dao.NextOfKinDao
 import com.eastwest.hospicecare.data.dao.PatientDao
@@ -13,6 +15,9 @@ import com.eastwest.hospicecare.data.dao.VisitDao
 import com.eastwest.hospicecare.data.entity.Appointment
 import com.eastwest.hospicecare.data.entity.AppointmentRow
 import com.eastwest.hospicecare.data.entity.AppointmentStatus
+import com.eastwest.hospicecare.data.entity.CareRecord
+import com.eastwest.hospicecare.data.entity.CareRecordRow
+import com.eastwest.hospicecare.data.entity.CareRecordType
 import com.eastwest.hospicecare.data.entity.CareTeam
 import com.eastwest.hospicecare.data.entity.CareTeamMember
 import com.eastwest.hospicecare.data.entity.NextOfKin
@@ -217,6 +222,50 @@ class FakeVisitDao(private val appointments: FakeAppointmentDao) : VisitDao {
     }
 }
 
+/**
+ * In-memory care_record table. Like the real one it has no update or delete;
+ * insert enforces the unique id, the unique supersedesId (a version is replaced
+ * only once) and the foreign key on supersedesId. insertAmendment is NOT
+ * overridden: the DAO interface's own default method runs, so the tests cover it.
+ */
+class FakeCareRecordDao(private val staff: FakeStaffDao) : CareRecordDao {
+    val table = MutableStateFlow<List<CareRecord>>(emptyList())
+    val rows: List<CareRecord> get() = table.value
+
+    override suspend fun insert(record: CareRecord) {
+        check(rows.none { it.id == record.id }) { "UNIQUE constraint failed: id" }
+        record.supersedesId?.let { previous ->
+            check(rows.any { it.id == previous }) { "FOREIGN KEY constraint failed" }
+            check(rows.none { it.supersedesId == previous }) { "UNIQUE constraint failed: supersedesId" }
+        }
+        table.update { it + record }
+    }
+
+    override suspend fun findById(id: String) = rows.firstOrNull { it.id == id }
+
+    override suspend fun findSuccessorId(id: String) = rows.firstOrNull { it.supersedesId == id }?.id
+
+    private fun CareRecord.toRow(): CareRecordRow {
+        val author = staff.rows.getValue(authorId)
+        return CareRecordRow(id, patientId, authorId, author.displayName, author.role, type, content, painScore,
+            version, supersedesId, createdAt)
+    }
+
+    override suspend fun findRow(id: String) = findById(id)?.toRow()
+
+    private fun List<CareRecord>.latest() = filter { r -> none { it.supersedesId == r.id } }
+
+    override fun observeTimeline(patientId: String, type: CareRecordType?): Flow<List<CareRecordRow>> = table.map { all ->
+        all.latest()
+            .filter { it.patientId == patientId && it.type != CareRecordType.CARE_PLAN && (type == null || it.type == type) }
+            .sortedWith(compareByDescending<CareRecord> { it.createdAt }.thenByDescending { it.version })
+            .map { it.toRow() }
+    }
+
+    override suspend fun findCurrentCarePlan(patientId: String) =
+        rows.latest().firstOrNull { it.patientId == patientId && it.type == CareRecordType.CARE_PLAN }?.toRow()
+}
+
 /** A synthetic staff account. The hash and salt are placeholders; these tests never log in. */
 fun testStaff(id: String, role: Role, status: StaffStatus = StaffStatus.ACTIVE) = Staff(
     id = id, username = id, email = "$id@example.test", displayName = "Test $id", role = role,
@@ -248,6 +297,8 @@ class PatientTestEnv(val clock: Clock = MutableClock()) {
         appointmentDao, visitDao, patientDao, staffDao, careTeamDao, policy, sessionManager, clock, audit,
     )
     val visits = VisitRepository(visitDao, appointmentDao, policy, sessionManager, clock, audit)
+    val careRecordDao = FakeCareRecordDao(staffDao)
+    val careRecords = CareRecordRepository(careRecordDao, policy, sessionManager, clock, audit)
 
     /** Adds the account (if new) and makes it the logged-in user. */
     fun loginAs(role: Role, id: String = role.name.lowercase()): Staff {
