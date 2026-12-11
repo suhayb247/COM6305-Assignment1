@@ -66,6 +66,18 @@ dependencies {
     // of crashing at runtime. It is not packaged into the APK.
     ksp(libs.androidx.room.compiler)
 
+    // SQLCipher for Android (Zetetic, Community Edition, BSD-style licence): a build of
+    // SQLite that encrypts every page of the database file with AES-256 (US-17, SR-06).
+    // Its SupportOpenHelperFactory plugs into Room, so entities and DAOs do not change.
+    // This is the maintained artifact; the older net.zetetic:android-database-sqlcipher
+    // is end-of-life. Ships its own R8 keep rules (proguard.txt in the AAR).
+    implementation(libs.sqlcipher.android)
+    // The SupportSQLite interfaces SQLCipher implements. Room already brings 2.6.2;
+    // SQLCipher 4.21.0 is built against 2.7.0, so we state that version openly rather
+    // than let Gradle upgrade it silently. androidx keeps binary compatibility within
+    // a major version, so Room 2.8.5 works with it.
+    implementation(libs.androidx.sqlite)
+
     // Navigation between screens, including clearing the back stack on logout.
     implementation(libs.androidx.navigation.compose)
     // viewModel() and viewModelFactory { } for Compose: ViewModels survive rotation
