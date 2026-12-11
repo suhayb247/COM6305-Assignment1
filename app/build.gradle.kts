@@ -22,7 +22,17 @@ android {
     }
 
     buildTypes {
+        // SR-12 evidence override. FLAG_SECURE blocks screenshots, so to capture evidence
+        // screenshots of a debug build, build it with
+        //   ./gradlew :app:installDebug -Phospicecare.allowScreenCapture=true
+        // Without that flag, debug builds block capture too (the default is OFF).
+        debug {
+            val allowCapture = providers.gradleProperty("hospicecare.allowScreenCapture").orNull == "true"
+            buildConfigField("boolean", "ALLOW_SCREEN_CAPTURE", allowCapture.toString())
+        }
         release {
+            // Hard-wired: no property can switch FLAG_SECURE off in a release build.
+            buildConfigField("boolean", "ALLOW_SCREEN_CAPTURE", "false")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
@@ -35,6 +45,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true // BuildConfig.ALLOW_SCREEN_CAPTURE (SR-12, debug evidence only)
     }
     // MigrationTestHelper reads the exported schema JSON files from the test APK's assets.
     sourceSets {

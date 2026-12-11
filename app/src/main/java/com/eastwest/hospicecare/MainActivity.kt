@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.eastwest.hospicecare.security.ScreenSecurity
 import com.eastwest.hospicecare.ui.common.DatabaseErrorScreen
 import com.eastwest.hospicecare.ui.navigation.AppNavHost
 import com.eastwest.hospicecare.ui.theme.HospiceCareTheme
@@ -22,6 +23,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // SR-12: block screenshots, screen recording and the recent-apps thumbnail.
+        ScreenSecurity.apply(window)
         enableEdgeToEdge()
         val container = (application as HospiceCareApp).container
         setContent {
