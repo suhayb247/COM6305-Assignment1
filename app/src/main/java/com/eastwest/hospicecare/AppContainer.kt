@@ -6,6 +6,7 @@ import com.eastwest.hospicecare.audit.AuditLogger
 import com.eastwest.hospicecare.data.AppDatabase
 import com.eastwest.hospicecare.data.AppointmentRepository
 import com.eastwest.hospicecare.data.AuditRepository
+import com.eastwest.hospicecare.data.EncryptedDatabaseOpener
 import com.eastwest.hospicecare.data.CareRecordRepository
 import com.eastwest.hospicecare.data.PatientRepository
 import com.eastwest.hospicecare.data.StaffRepository
@@ -14,11 +15,18 @@ import com.eastwest.hospicecare.domain.AuthService
 import com.eastwest.hospicecare.domain.PasswordPolicy
 import com.eastwest.hospicecare.domain.PolicyCheck
 import com.eastwest.hospicecare.domain.SessionManager
+import com.eastwest.hospicecare.security.AndroidKeystoreKeyProvider
+import com.eastwest.hospicecare.security.DatabaseKeyException
+import com.eastwest.hospicecare.security.KeyManager
 import com.eastwest.hospicecare.security.PasswordHasher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Clock
 
 /**
@@ -29,9 +37,17 @@ import java.time.Clock
  * read top to bottom exactly what depends on what. ViewModels get their
  * dependencies from here through a factory (see ui/navigation/AppNavHost.kt).
  *
- * `by lazy` builds each object on first use, so app start-up does not open the
- * database or load the password blocklist until a screen needs them.
+ * `by lazy` builds each object on first use. The database is the exception: it
+ * must be opened with [openDatabase] (MainActivity does this) before any repository is used.
  */
+/** Outcome of [AppContainer.openDatabase]. */
+sealed interface DatabaseOpenResult {
+    data object Ready : DatabaseOpenResult
+
+    /** [reason] null: an unexpected error not related to the key. */
+    data class Failed(val reason: DatabaseKeyException.Reason?) : DatabaseOpenResult
+}
+
 class AppContainer(context: Context) {
 
     private val appContext = context.applicationContext
@@ -40,7 +56,50 @@ class AppContainer(context: Context) {
     // the local date. Tests pass a fixed clock instead.
     val clock: Clock = Clock.systemDefaultZone()
 
-    private val database: AppDatabase by lazy { AppDatabase.build(appContext) }
+    /**
+     * The database key (US-17). The wrapped passphrase lives in noBackupFilesDir:
+     * app-private, and excluded from backups and device transfer by Android itself.
+     */
+    private val keyManager: KeyManager by lazy {
+        KeyManager(
+            keyProvider = AndroidKeystoreKeyProvider(),
+            wrappedFile = File(appContext.noBackupFilesDir, KeyManager.WRAPPED_FILE_NAME),
+        )
+    }
+
+    // Set once by openDatabase(). @Volatile: written on an IO thread, read on the main thread.
+    @Volatile
+    private var openedDatabase: AppDatabase? = null
+    private val openMutex = Mutex()
+
+    // Repositories are only built after MainActivity has a Ready result, so this never throws in use.
+    private val database: AppDatabase
+        get() = checkNotNull(openedDatabase) { "Database not open: call openDatabase() first" }
+
+    /** Ready if the database is already open (e.g. after a screen rotation), else null. */
+    fun databaseStateNow(): DatabaseOpenResult? = if (openedDatabase != null) DatabaseOpenResult.Ready else null
+
+    /**
+     * Unwraps the key, upgrades a plaintext database if there is one, and opens the
+     * encrypted database. Off the main thread: key derivation and the one-off upgrade
+     * take noticeable time. The mutex makes a second caller wait for the first
+     * instead of opening the file twice. A failure is not cached, so reopening the
+     * app tries again.
+     */
+    suspend fun openDatabase(): DatabaseOpenResult = openMutex.withLock {
+        if (openedDatabase != null) return@withLock DatabaseOpenResult.Ready
+        withContext(Dispatchers.IO) {
+            try {
+                openedDatabase = EncryptedDatabaseOpener(appContext, keyManager).open()
+                DatabaseOpenResult.Ready
+            } catch (e: DatabaseKeyException) {
+                DatabaseOpenResult.Failed(e.reason)
+            } catch (e: Exception) {
+                // Not logged: an exception message could contain data (SR-10).
+                DatabaseOpenResult.Failed(null)
+            }
+        }
+    }
 
     /**
      * Work that must outlive any one screen: the inactivity watcher and the audit
