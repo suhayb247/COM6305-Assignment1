@@ -20,8 +20,8 @@ import org.junit.runner.RunWith
  *    the target schema JSON, so a typo in the migration SQL fails here.
  * 3. Checks the existing rows survived and the new tables work.
  *
- * 1 -> 3 and 1 -> 4 run the migrations in a row: the path an R1 install takes
- * when it updates straight to the latest R2 build.
+ * 1 -> 3, 1 -> 4 and 1 -> 5 run the migrations in a row: the path an R1 install
+ * takes when it updates straight to a later build.
  */
 @RunWith(AndroidJUnit4::class)
 class MigrationTest {
@@ -110,6 +110,66 @@ class MigrationTest {
         insertAppointmentAndVisit(db)
         insertAuditRows(db)
         db.close()
+    }
+
+    @Test
+    fun migrate4To5_keepsDataAndAddsCareRecord() {
+        helper.createDatabase(TEST_DB, 4).use { db ->
+            insertStaffAndPatient(db)
+            db.execSQL("INSERT INTO care_team (patientId, staffId) VALUES ('p1', 's1')")
+            insertAppointmentAndVisit(db)
+            insertAuditRows(db)
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 5, true, MIGRATION_4_5)
+
+        listOf("staff", "patient", "care_team", "appointment", "visit").forEach { table ->
+            db.query("SELECT COUNT(*) FROM $table").use { it.moveToFirst(); assertEquals(table, 1, it.getInt(0)) }
+        }
+        db.query("SELECT COUNT(*) FROM audit_log").use { it.moveToFirst(); assertEquals(2, it.getInt(0)) }
+        insertCareRecords(db)
+        db.close()
+    }
+
+    @Test
+    fun migrate1To5_fullPath() {
+        helper.createDatabase(TEST_DB, 1).use { db -> insertStaffAndPatient(db) }
+
+        val db = helper.runMigrationsAndValidate(
+            TEST_DB, 5, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+        )
+
+        db.query("SELECT COUNT(*) FROM patient").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        db.query("SELECT COUNT(*) FROM staff").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        db.execSQL("INSERT INTO care_team (patientId, staffId) VALUES ('p1', 's1')")
+        insertAppointmentAndVisit(db)
+        insertAuditRows(db)
+        insertCareRecords(db)
+        db.close()
+    }
+
+    /**
+     * The care_record table starts empty and accepts a version 1 and a version 2
+     * that supersedes it. A second row superseding the same version is refused by
+     * the unique index (no forked history, US-15), and so is a supersedesId that
+     * points at no record (the self-referencing foreign key).
+     */
+    private fun insertCareRecords(db: SupportSQLiteDatabase) {
+        db.query("SELECT COUNT(*) FROM care_record").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        db.execSQL("PRAGMA foreign_keys = ON") // the test helper does not switch it on by itself
+        val columns = "(id, patientId, authorId, type, content, painScore, version, supersedesId, createdAt)"
+        db.execSQL("INSERT INTO care_record $columns VALUES ('c1', 'p1', 's1', 'NOTE', 'Synthetic note', NULL, 1, NULL, 1000)")
+        db.execSQL("INSERT INTO care_record $columns VALUES ('c2', 'p1', 's1', 'NOTE', 'Synthetic note v2', NULL, 2, 'c1', 2000)")
+        db.query("SELECT COUNT(*) FROM care_record").use { it.moveToFirst(); assertEquals(2, it.getInt(0)) }
+
+        val fork = runCatching {
+            db.execSQL("INSERT INTO care_record $columns VALUES ('c3', 'p1', 's1', 'NOTE', 'Fork', NULL, 2, 'c1', 3000)")
+        }
+        assertTrue("a version can be superseded only once", fork.isFailure)
+        val dangling = runCatching {
+            db.execSQL("INSERT INTO care_record $columns VALUES ('c4', 'p1', 's1', 'NOTE', 'Orphan', NULL, 2, 'nope', 3000)")
+        }
+        assertTrue("supersedesId must point at a real record", dangling.isFailure)
     }
 
     /**

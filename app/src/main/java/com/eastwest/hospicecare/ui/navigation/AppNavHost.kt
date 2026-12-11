@@ -20,6 +20,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.eastwest.hospicecare.AppContainer
+import com.eastwest.hospicecare.data.entity.CareRecordType
 import com.eastwest.hospicecare.ui.appointments.AppointmentDetailScreen
 import com.eastwest.hospicecare.ui.appointments.AppointmentDetailViewModel
 import com.eastwest.hospicecare.ui.appointments.AppointmentFormScreen
@@ -28,6 +29,15 @@ import com.eastwest.hospicecare.ui.appointments.AppointmentListScreen
 import com.eastwest.hospicecare.ui.appointments.AppointmentListViewModel
 import com.eastwest.hospicecare.ui.audit.AuditLogScreen
 import com.eastwest.hospicecare.ui.audit.AuditLogViewModel
+import com.eastwest.hospicecare.ui.carerecords.CarePlanScreen
+import com.eastwest.hospicecare.ui.carerecords.CarePlanViewModel
+import com.eastwest.hospicecare.ui.carerecords.CareRecordEditorScreen
+import com.eastwest.hospicecare.ui.carerecords.CareRecordEditorViewModel
+import com.eastwest.hospicecare.ui.carerecords.CareRecordHistoryScreen
+import com.eastwest.hospicecare.ui.carerecords.CareRecordHistoryViewModel
+import com.eastwest.hospicecare.ui.carerecords.CareRecordsActions
+import com.eastwest.hospicecare.ui.carerecords.CareRecordsScreen
+import com.eastwest.hospicecare.ui.carerecords.CareRecordsViewModel
 import com.eastwest.hospicecare.ui.login.LoginScreen
 import com.eastwest.hospicecare.ui.login.LoginViewModel
 import com.eastwest.hospicecare.ui.patients.PatientDetailScreen
@@ -57,6 +67,10 @@ object Routes {
     const val APPOINTMENT_DETAIL = "appointment/{id}"
     const val APPOINTMENT_FORM = "appointmentForm?id={id}&patientId={patientId}"
     const val AUDIT = "audit"
+    const val CARE_RECORDS = "careRecords/{patientId}"
+    const val CARE_RECORD_FORM = "careRecordForm/{patientId}?type={type}&amendId={amendId}"
+    const val CARE_RECORD_HISTORY = "careRecordHistory/{id}"
+    const val CARE_PLAN = "carePlan/{patientId}"
 
     fun patientDetail(id: String) = "patient/$id"
     fun patientForm(id: String? = null) = if (id == null) "patientForm" else "patientForm?id=$id"
@@ -67,11 +81,16 @@ object Routes {
         val query = listOfNotNull(id?.let { "id=$it" }, patientId?.let { "patientId=$it" }).joinToString("&")
         return if (query.isEmpty()) "appointmentForm" else "appointmentForm?$query"
     }
+    fun careRecords(patientId: String) = "careRecords/$patientId"
+    fun newCareRecord(patientId: String, type: CareRecordType) = "careRecordForm/$patientId?type=${type.name}"
+    fun amendCareRecord(patientId: String, recordId: String) = "careRecordForm/$patientId?amendId=$recordId"
+    fun careRecordHistory(recordId: String) = "careRecordHistory/$recordId"
+    fun carePlan(patientId: String) = "carePlan/$patientId"
 
     /** Screens that show patient or staff data and so need someone logged in. */
     val protectedRoutes = setOf(
         PATIENTS, PATIENT_DETAIL, PATIENT_FORM, STAFF, STAFF_FORM, APPOINTMENTS, APPOINTMENT_DETAIL, APPOINTMENT_FORM,
-        AUDIT,
+        AUDIT, CARE_RECORDS, CARE_RECORD_FORM, CARE_RECORD_HISTORY, CARE_PLAN,
     )
 }
 
@@ -288,7 +307,100 @@ fun AppNavHost(container: AppContainer, navController: NavHostController = remem
                 onBack = { navController.popBackStack() },
                 onEdit = { navController.navigate(Routes.patientForm(id)) },
                 onAppointments = { navController.navigate(Routes.appointments(id)) },
+                onCareRecords = { navController.navigate(Routes.careRecords(id)) },
+                onCarePlan = { navController.navigate(Routes.carePlan(id)) },
                 onArchived = { navController.popBackStack(Routes.PATIENTS, inclusive = false) },
+            )
+        }
+
+        // ---- Care records (US-14, US-15, US-16) -----------------------------------
+        // Reached from the patient's "Care records" section. Typing the route by hand
+        // gets no further: CareRecordRepository refuses Receptionist and Admin, and
+        // anyone off the patient's care team, and the screen shows "no access".
+
+        composable(Routes.CARE_RECORDS, arguments = listOf(requiredString("patientId"))) { backStackEntry ->
+            val patientId = backStackEntry.arguments?.getString("patientId").orEmpty()
+            val vm: CareRecordsViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        CareRecordsViewModel(
+                            container.careRecordRepository, patientId, container.policyCheck, container.sessionManager,
+                            container.clock,
+                        )
+                    }
+                },
+            )
+            CareRecordsScreen(
+                viewModel = vm,
+                actions = CareRecordsActions(
+                    onBack = { navController.popBackStack() },
+                    onAdd = { type -> navController.navigate(Routes.newCareRecord(patientId, type)) },
+                    onOpen = { recordId -> navController.navigate(Routes.careRecordHistory(recordId)) },
+                    onCarePlan = { navController.navigate(Routes.carePlan(patientId)) },
+                ),
+            )
+        }
+
+        composable(
+            Routes.CARE_RECORD_FORM,
+            arguments = listOf(requiredString("patientId"), optionalString("type"), optionalString("amendId")),
+        ) { backStackEntry ->
+            val args = backStackEntry.arguments
+            val patientId = args?.getString("patientId").orEmpty()
+            val amendId = args?.getString("amendId")
+            // An unknown type name in a hand-typed route falls back to a note; the repository still checks.
+            val type = args?.getString("type")?.let { name -> CareRecordType.entries.firstOrNull { it.name == name } }
+                ?: if (amendId == null) CareRecordType.NOTE else null
+            val vm: CareRecordEditorViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer { CareRecordEditorViewModel(container.careRecordRepository, patientId, type, amendId) }
+                },
+            )
+            CareRecordEditorScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                onSaved = { navController.popBackStack() }, // the timeline or history updates itself
+            )
+        }
+
+        composable(Routes.CARE_RECORD_HISTORY, arguments = listOf(requiredString("id"))) { backStackEntry ->
+            val id = backStackEntry.arguments?.getString("id").orEmpty()
+            val vm: CareRecordHistoryViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        CareRecordHistoryViewModel(
+                            container.careRecordRepository, id, container.policyCheck, container.sessionManager,
+                            container.clock,
+                        )
+                    }
+                },
+            )
+            CareRecordHistoryScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                onAmend = { latestId ->
+                    val patientId = vm.state.value.current?.patientId ?: return@CareRecordHistoryScreen
+                    navController.navigate(Routes.amendCareRecord(patientId, latestId))
+                },
+            )
+        }
+
+        composable(Routes.CARE_PLAN, arguments = listOf(requiredString("patientId"))) { backStackEntry ->
+            val patientId = backStackEntry.arguments?.getString("patientId").orEmpty()
+            val vm: CarePlanViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        CarePlanViewModel(
+                            container.careRecordRepository, patientId, container.policyCheck, container.sessionManager,
+                            container.clock,
+                        )
+                    }
+                },
+            )
+            CarePlanScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                onHistory = { recordId -> navController.navigate(Routes.careRecordHistory(recordId)) },
             )
         }
 
@@ -329,6 +441,9 @@ fun AppNavHost(container: AppContainer, navController: NavHostController = remem
         }
     }
 }
+
+/** A route argument that must be present. */
+private fun requiredString(name: String) = navArgument(name) { type = NavType.StringType }
 
 /** A route argument that may be left out (null when absent). */
 private fun optionalString(name: String) = navArgument(name) {

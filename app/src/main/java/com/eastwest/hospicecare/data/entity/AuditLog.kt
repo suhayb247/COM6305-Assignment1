@@ -17,7 +17,7 @@ enum class AuditOutcome {
 }
 
 /** What kind of record [AuditLog.entityId] points at. A fixed set, so no free text gets in. */
-enum class AuditEntityType { STAFF, PATIENT, CARE_TEAM, APPOINTMENT, VISIT, AUDIT_LOG }
+enum class AuditEntityType { STAFF, PATIENT, CARE_TEAM, APPOINTMENT, VISIT, AUDIT_LOG, CARE_RECORD }
 
 /**
  * One row of the audit trail (AUDIT_LOG in the data model, US-18, FR-09, SR-18).

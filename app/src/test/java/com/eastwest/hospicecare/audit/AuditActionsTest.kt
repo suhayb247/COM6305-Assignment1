@@ -2,6 +2,7 @@ package com.eastwest.hospicecare.audit
 
 import com.eastwest.hospicecare.data.AppointmentTestFixture
 import com.eastwest.hospicecare.data.BookingResult
+import com.eastwest.hospicecare.data.CareRecordResult
 import com.eastwest.hospicecare.data.CreateStaffResult
 import com.eastwest.hospicecare.data.NextOfKinDetails
 import com.eastwest.hospicecare.data.PatientDetails
@@ -12,8 +13,12 @@ import com.eastwest.hospicecare.data.VisitResult
 import com.eastwest.hospicecare.data.entity.AuditEntityType
 import com.eastwest.hospicecare.data.entity.AuditLog
 import com.eastwest.hospicecare.data.entity.AuditOutcome
+import com.eastwest.hospicecare.data.entity.CareRecordType
+import com.eastwest.hospicecare.data.entity.CareTeam
 import com.eastwest.hospicecare.data.entity.PatientStatus
 import com.eastwest.hospicecare.data.entity.Role
+import com.eastwest.hospicecare.domain.CarePlanInput
+import com.eastwest.hospicecare.domain.ObservationInput
 import com.eastwest.hospicecare.domain.PasswordPolicy
 import com.eastwest.hospicecare.security.PasswordHasher
 import kotlinx.coroutines.test.runTest
@@ -148,5 +153,44 @@ class AuditActionsTest {
         f.clock.advanceMinutes(30)
         onlyRowFrom { assertEquals(VisitResult.Done, f.visits.checkOut(appointmentId, "Comfortable, settled.")) }
             .assertIs(AuditAction.VISIT_CHECK_OUT, "hca-1", AuditEntityType.VISIT, visitId)
+    }
+
+    // ---- Care records (US-14, US-15, US-16) -----------------------------------------------
+
+    private fun CareRecordResult.id() = (this as CareRecordResult.Saved).recordId
+
+    @Test
+    fun careRecordCreate_amend_carePlanUpdate_withTheNewVersionsId() = runTest {
+        val records = env.careRecords
+        env.loginAs(Role.HCA, "hca-1")
+        var obs = ""
+        onlyRowFrom { obs = records.addObservation(f.onTeam, ObservationInput(4, breathing = "Settled")).id() }
+            .assertIs(AuditAction.CARE_RECORD_CREATE, "hca-1", AuditEntityType.CARE_RECORD, obs)
+
+        env.loginAs(Role.NURSE, "nurse-1")
+        var note = ""
+        onlyRowFrom { note = records.addEntry(f.onTeam, CareRecordType.NOTE, "Synthetic note").id() }
+            .assertIs(AuditAction.CARE_RECORD_CREATE, "nurse-1", AuditEntityType.CARE_RECORD, note)
+        var v2 = ""
+        onlyRowFrom { v2 = records.amendEntry(note, "Synthetic note, amended").id() }
+            .assertIs(AuditAction.CARE_RECORD_AMEND, "nurse-1", AuditEntityType.CARE_RECORD, v2)
+
+        env.loginAs(Role.CLINICIAN, "clinician-1")
+        env.careTeamDao.insert(CareTeam(f.onTeam, "clinician-1")) // put straight on the team
+        var plan1 = ""
+        onlyRowFrom { plan1 = records.saveCarePlan(f.onTeam, CarePlanInput("Comfort"), null).id() }
+            .assertIs(AuditAction.CARE_PLAN_UPDATE, "clinician-1", AuditEntityType.CARE_RECORD, plan1)
+        var plan2 = ""
+        onlyRowFrom { plan2 = records.saveCarePlan(f.onTeam, CarePlanInput("Comfort at home"), plan1).id() }
+            .assertIs(AuditAction.CARE_PLAN_UPDATE, "clinician-1", AuditEntityType.CARE_RECORD, plan2)
+    }
+
+    @Test
+    fun rejectedCareRecords_writeNothing() = runTest {
+        env.loginAs(Role.NURSE, "nurse-1")
+        val before = env.auditDao.rows.size
+        assertTrue(env.careRecords.addEntry(f.onTeam, CareRecordType.NOTE, "") is CareRecordResult.Rejected)
+        assertTrue(env.careRecords.addObservation(f.onTeam, ObservationInput(11)) is CareRecordResult.Rejected)
+        assertEquals(before, env.auditDao.rows.size)
     }
 }
