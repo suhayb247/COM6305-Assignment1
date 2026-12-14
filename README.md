@@ -25,7 +25,7 @@ An offline-first Android app (Kotlin, Jetpack Compose, Room + SQLCipher) for aut
 - [References](docs/R0-requirements-design/references.md)
 
 ## Build
-Android Studio (latest stable), minSdk 26. Open the project and run the `app` configuration. Release signing keys are never committed; CI signs using GitHub Secrets.
+Android Studio (latest stable), minSdk 29 (Android 10). Open the project and run the `app` configuration. Release signing keys are never committed; CI signs using GitHub Secrets.
 
 ## Security notes for developers
 
