@@ -36,6 +36,7 @@ import java.nio.file.StandardCopyOption
 internal object PlaintextDatabaseMigration {
 
     private const val ALIAS = "encrypted"
+    private const val OPEN_FLAGS = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.CREATE_IF_NECESSARY
 
     fun migrate(plainFile: File, passphrase: ByteArray) {
         val tmp = File(plainFile.parentFile, plainFile.nameWithoutExtension + "-encrypting.db")
@@ -46,7 +47,10 @@ internal object PlaintextDatabaseMigration {
             val version: Int
 
             // An empty ByteArray: SQLCipher skips keying, so this reads plain SQLite.
-            SQLiteDatabase.openDatabase(plainFile.path, ByteArray(0), null, SQLiteDatabase.OPEN_READWRITE, null, null)
+            // CREATE_IF_NECESSARY: an ATTACHed database is opened with the main connection's
+            // flags, so without it ATTACH cannot create the new encrypted file (SQLITE_CANTOPEN).
+            // It cannot create plainFile itself: we are only called when that file exists.
+            SQLiteDatabase.openDatabase(plainFile.path, ByteArray(0), null, OPEN_FLAGS, null, null)
                 .use { plain ->
                     checkpoint(plain)
                     version = plain.version

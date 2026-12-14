@@ -138,7 +138,7 @@ class SessionAndLoginViewModelTest {
     @Test
     fun afterTimeout_loginShowsNeutralNotice_once() {
         var now = 0L
-        val sm = SessionManager(AuditLogger(FakeAuditLogDao(), clock), CoroutineScope(mainRule.dispatcher), { now })
+        val sm = SessionManager({ AuditLogger(FakeAuditLogDao(), clock) }, CoroutineScope(mainRule.dispatcher), { now })
         sm.start(staffDao.rows.values.single())
         now = SessionManager.TIMEOUT_MILLIS
         assertTrue(sm.expireIfIdle())
