@@ -12,8 +12,8 @@ An offline-first Android app (Kotlin, Jetpack Compose, Room + SQLCipher) for aut
 | R0 | Requirements and secure design | Done |
 | R1 | Patient registration and basic security | Done |
 | R2 | Appointments and core security | Done |
-| R3 | Care records and advanced functionality | In progress |
-| R4 | Advanced security and assurance | Planned |
+| R3 | Care records and advanced functionality | Done |
+| R4 | Advanced security and assurance | In progress |
 
 ## Documentation
 - [Requirements](docs/R0-requirements-design/01-requirements.md)
