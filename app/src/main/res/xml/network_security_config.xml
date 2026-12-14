@@ -5,8 +5,15 @@
     permission), so this is defence in depth for the cloud option investigated in R4
     (FR-08): any future HTTP call fails instead of sending data in clear text.
     - cleartextTrafficPermitted="false": plain http:// is refused for every domain.
-    - Only the system's trusted CAs; certificates a user installs (e.g. an
-      interception proxy) are NOT trusted.
+    - Trust anchors are explicit: ONLY the system's trusted CAs. There is deliberately
+      no <certificates src="user" />, so a CA the user installs (e.g. an interception
+      proxy such as Burp or mitmproxy) is NOT trusted, and no <debug-overrides> block.
+    - MobSF 4.7.2 reports "Base config is configured to trust system certificates" as a
+      warning. That is accepted: system-only is the strictest setting possible without
+      pinning (see docs/testing/R4-mobsf-triage.md).
+    Certificate pinning (<pin-set>) is DEFERRED until a backend exists: there is no
+    server certificate or public key to pin yet. When one is added, pin its SPKI SHA-256
+    hash plus a backup key, inside a <domain-config> for that host, with an expiration.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
