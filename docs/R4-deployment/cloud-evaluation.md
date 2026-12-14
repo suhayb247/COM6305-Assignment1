@@ -24,7 +24,7 @@ So a backend is a security improvement, not just a convenience, but it also brin
 | Constraint | Effect on the choice |
 |---|---|
 | **UK GDPR Art. 9:** health data is special category data | Processor must offer strong security (Art. 32) and a data processing agreement (Art. 28). A **DPIA** is required before go-live (Art. 35) |
-| **UK GDPR Chapter V, international transfers.** The ICO's 2026 guidance uses a three-step test to identify a *restricted transfer*; one needs UK adequacy regulations, an appropriate safeguard (IDTA, Addendum or BCRs) or an exception (Information Commissioner's Office [ICO], 2026) | Prefer **UK data residency**. If any personal data, including support access, leaves the UK, a transfer risk assessment and safeguard are needed |
+| **UK GDPR Chapter V, international transfers.** The ICO's 2026 guidance uses a three-step test to identify a *restricted transfer*; one needs UK adequacy regulations, an appropriate safeguard (IDTA, Addendum or BCRs) or an exception (Information Commissioner's Office [ICO], 2026a) | Prefer **UK data residency**. If any personal data, including support access, leaves the UK, a transfer risk assessment and safeguard are needed |
 | **NHS public cloud guidance:** NHS and social care organisations may use cloud services for NHS data, hosted in the UK, the EEA or a country the UK deems adequate (NHS Digital, n.d.) | Public cloud is permitted; UK regions are the simplest compliant option |
 | **DSPT and the Caldicott Principles** | Provider must support audit, access control and least privilege; the hospice remains data controller |
 
@@ -72,7 +72,7 @@ Firebase. (n.d.-a). *Privacy and security in Firebase*. Google. Retrieved Decemb
 
 Firebase. (n.d.-b). *Cloud Firestore locations*. Google. Retrieved December 14, 2026, from https://firebase.google.com/docs/firestore/locations
 
-Information Commissioner's Office. (2026). *A brief guide to international transfers*. https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/international-transfers/international-transfers-a-guide
+Information Commissioner's Office. (2026a). *A brief guide to international transfers*. https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/international-transfers/international-transfers-a-guide
 
 Microsoft. (n.d.). *United Kingdom Government-Cloud (G-Cloud)*. Microsoft Learn. Retrieved December 14, 2026, from https://learn.microsoft.com/compliance/regulatory/offering-g-cloud-uk
 
