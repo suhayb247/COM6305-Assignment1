@@ -8,13 +8,23 @@ Android Developers. (n.d.). *Security library release notes*. Google. Retrieved 
 
 Data Protection Act 2018, c. 12. https://www.legislation.gov.uk/ukpga/2018/12/contents
 
+Firebase. (n.d.-a). *Privacy and security in Firebase*. Google. Retrieved December 14, 2026, from https://firebase.google.com/support/privacy
+
+Firebase. (n.d.-b). *Cloud Firestore locations*. Google. Retrieved December 14, 2026, from https://firebase.google.com/docs/firestore/locations
+
 Information Commissioner's Office. (n.d.). *What are the conditions for processing?* Retrieved December 2, 2026, from https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/lawful-basis/special-category-data/what-are-the-conditions-for-processing/
 
-Information Commissioner's Office. (2026). *The Data Use and Access Act 2025 (DUAA): What does it mean for organisations?* https://ico.org.uk/about-the-ico/what-we-do/legislation-we-cover/data-use-and-access-act-2025/the-data-use-and-access-act-2025-what-does-it-mean-for-organisations
+Information Commissioner's Office. (2026a). *A brief guide to international transfers*. https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/international-transfers/international-transfers-a-guide
+
+Information Commissioner's Office. (2026b). *The Data Use and Access Act 2025 (DUAA): What does it mean for organisations?* https://ico.org.uk/about-the-ico/what-we-do/legislation-we-cover/data-use-and-access-act-2025/the-data-use-and-access-act-2025-what-does-it-mean-for-organisations
 
 Iwaya, L. H., Ahmad, A., & Babar, M. A. (2020). *Security and privacy for mHealth and uHealth systems: A systematic mapping study* [Preprint]. arXiv. https://arxiv.org/abs/2006.12069
 
+Microsoft. (n.d.). *United Kingdom Government-Cloud (G-Cloud)*. Microsoft Learn. Retrieved December 14, 2026, from https://learn.microsoft.com/compliance/regulatory/offering-g-cloud-uk
+
 National Data Guardian. (2020). *The eight Caldicott principles*. GOV.UK. https://www.gov.uk/government/publications/the-caldicott-principles
+
+NHS Digital. (n.d.). *NHS and social care data: Off-shoring and the use of public cloud services*. Retrieved December 14, 2026, from https://digital.nhs.uk/data-and-information/looking-after-information/data-security-and-information-governance/nhs-and-social-care-data-off-shoring-and-the-use-of-public-cloud-services
 
 NHS England. (n.d.). *Data Security and Protection Toolkit*. Retrieved December 2, 2026, from https://www.dsptoolkit.nhs.uk/
 
