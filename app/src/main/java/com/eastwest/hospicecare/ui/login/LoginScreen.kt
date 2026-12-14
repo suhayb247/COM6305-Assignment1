@@ -23,13 +23,20 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.eastwest.hospicecare.security.IntegrityDecision
+import com.eastwest.hospicecare.security.IntegrityIssue
+import com.eastwest.hospicecare.ui.common.IntegrityWarningBanner
 import com.eastwest.hospicecare.ui.common.LabeledTextField
 import com.eastwest.hospicecare.ui.common.PasswordField
 import com.eastwest.hospicecare.ui.common.PrimaryButton
 import com.eastwest.hospicecare.ui.theme.HospiceCareTheme
 
+/**
+ * @param integrity the device integrity result (SR-16); null while the checks are
+ *   still running. A Warn shows the warning banner above the sign-in form.
+ */
 @Composable
-fun LoginScreen(viewModel: LoginViewModel, onLoggedIn: () -> Unit) {
+fun LoginScreen(viewModel: LoginViewModel, integrity: IntegrityDecision?, onLoggedIn: () -> Unit) {
     val state by viewModel.state.collectAsState()
     LaunchedEffect(state.loggedIn) {
         if (state.loggedIn) {
@@ -39,6 +46,7 @@ fun LoginScreen(viewModel: LoginViewModel, onLoggedIn: () -> Unit) {
     }
     LoginContent(
         state = state,
+        integrityIssues = (integrity as? IntegrityDecision.Warn)?.issues.orEmpty(),
         onUsernameChange = viewModel::onUsernameChange,
         onPasswordChange = viewModel::onPasswordChange,
         onSubmit = viewModel::login,
@@ -52,6 +60,7 @@ fun LoginContent(
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onSubmit: () -> Unit,
+    integrityIssues: Set<IntegrityIssue> = emptySet(),
 ) {
     Scaffold { padding ->
         Column(
@@ -69,6 +78,8 @@ fun LoginContent(
                 modifier = Modifier.semantics { heading() },
             )
             Text("Sign in with your work account", style = MaterialTheme.typography.bodyLarge)
+            // SR-16: no close button; it stays while this screen is shown.
+            if (integrityIssues.isNotEmpty()) IntegrityWarningBanner(integrityIssues)
             state.notice?.let {
                 // Polite live region: TalkBack reads it out without interrupting.
                 Text(
@@ -110,6 +121,18 @@ private fun LoginErrorPreview() {
         LoginContent(
             state = LoginUiState(username = "j.smith", error = LoginViewModel.INVALID_CREDENTIALS),
             onUsernameChange = {}, onPasswordChange = {}, onSubmit = {},
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Login: device integrity warning")
+@Composable
+private fun LoginIntegrityWarningPreview() {
+    HospiceCareTheme {
+        LoginContent(
+            state = LoginUiState(),
+            onUsernameChange = {}, onPasswordChange = {}, onSubmit = {},
+            integrityIssues = setOf(IntegrityIssue.DEBUGGER, IntegrityIssue.EMULATOR),
         )
     }
 }
