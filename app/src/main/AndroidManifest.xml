@@ -26,6 +26,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            SR-13: only MainActivity may be exported. The androidx.profileinstaller
+            library merges in this receiver with exported="true" (guarded by the DUMP
+            permission, which only adb/system holds). It only lets a developer push a
+            baseline profile over adb for benchmarking; profiles are still installed at
+            startup by ProfileInstallerInitializer. tools:node="remove" deletes it from
+            the merged manifest, so the app exposes no receiver at all.
+        -->
+        <receiver
+            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+            tools:node="remove" />
     </application>
 
 </manifest>
