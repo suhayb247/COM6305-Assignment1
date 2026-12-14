@@ -35,7 +35,7 @@ class SessionTimeoutTest {
 
     /** A SessionManager on the test's virtual clock, with its watcher running. */
     private fun TestScope.sessions(): SessionManager {
-        val sm = SessionManager(AuditLogger(auditDao, MutableClock()), backgroundScope, now = { testScheduler.currentTime })
+        val sm = SessionManager({ AuditLogger(auditDao, MutableClock()) }, backgroundScope, now = { testScheduler.currentTime })
         backgroundScope.launch { sm.watchInactivity() } // cancelled automatically when the test ends
         return sm
     }
@@ -125,7 +125,7 @@ class SessionTimeoutTest {
     @Test
     fun touchAfterTheDeadline_endsTheSession_doesNotRevive() = runTest {
         var clock = 0L
-        val sm = SessionManager(AuditLogger(auditDao, MutableClock()), backgroundScope, now = { clock })
+        val sm = SessionManager({ AuditLogger(auditDao, MutableClock()) }, backgroundScope, now = { clock })
         sm.start(nurse) // no watcher running: as if the phone were asleep
         clock = 5 * 60 * 1000L
         sm.onUserInteraction()
@@ -139,7 +139,7 @@ class SessionTimeoutTest {
     @Test
     fun expireIfIdle_onReturn_onlyAfterTheDeadline() = runTest {
         var clock = 0L
-        val sm = SessionManager(AuditLogger(auditDao, MutableClock()), backgroundScope, now = { clock })
+        val sm = SessionManager({ AuditLogger(auditDao, MutableClock()) }, backgroundScope, now = { clock })
         sm.start(nurse)
         clock = 5 * 60 * 1000L - 1
         assertFalse(sm.expireIfIdle())
