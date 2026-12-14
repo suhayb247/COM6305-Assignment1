@@ -59,6 +59,45 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// Make a crashed instrumented run fail the build.
+// If the app process dies before any test starts (e.g. a crash in Application.onCreate),
+// AGP writes a single "testRunFailed" entry to the JUnit XML but still treats the task
+// as passed, so Gradle printed BUILD SUCCESSFUL although no test ran. This task reads
+// the XML after every connectedDebugAndroidTest run and fails if the run crashed, any
+// test failed, or no tests ran at all. It reads files only (no adb), so it costs nothing.
+val connectedResultsDir = layout.buildDirectory.dir("outputs/androidTest-results/connected/debug")
+val verifyConnectedDebugAndroidTest = tasks.register("verifyConnectedDebugAndroidTest") {
+    description = "Fails the build if the connected debug test run crashed or ran no tests."
+    group = "verification"
+    val dir = connectedResultsDir // a Provider, so the configuration cache can store it
+    doLast {
+        val reports = dir.get().asFile.listFiles { f -> f.name.startsWith("TEST-") && f.name.endsWith(".xml") }
+            .orEmpty()
+        if (reports.isEmpty()) throw GradleException("No instrumented test report in ${dir.get().asFile}")
+        for (report in reports) {
+            val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(report)
+            val root = doc.documentElement // <testsuites tests=".." failures=".." errors="..">
+            val tests = root.getAttribute("tests").toIntOrNull() ?: 0
+            val failures = root.getAttribute("failures").toIntOrNull() ?: 0
+            val errors = root.getAttribute("errors").toIntOrNull() ?: 0
+            val cases = doc.getElementsByTagName("testcase")
+            val runFailed = (0 until cases.length).any {
+                (cases.item(it) as org.w3c.dom.Element).getAttribute("name") == "testRunFailed"
+            }
+            when {
+                runFailed -> throw GradleException("Instrumented test run crashed (testRunFailed) in ${report.name}; see adb logcat -b crash")
+                tests == 0 -> throw GradleException("No instrumented tests ran (${report.name})")
+                failures + errors > 0 -> throw GradleException("$failures failed, $errors errors of $tests instrumented tests (${report.name})")
+                else -> logger.lifecycle("Instrumented tests: $tests run, 0 failed (${report.name})")
+            }
+        }
+    }
+}
+// finalizedBy: runs right after the test task, even when that task itself fails.
+tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach {
+    finalizedBy(verifyConnectedDebugAndroidTest)
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
