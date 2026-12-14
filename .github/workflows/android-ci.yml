@@ -163,23 +163,71 @@ jobs:
       # Fails the job unless: the APK is signed and the signature verifies; its
       # certificate is the one IntegrityChecker expects (SR-16); and it is not debuggable.
       # Certificate digests are public information, so printing them is safe.
+      #
+      # Build-tools is pinned: apksigner's output format changed between versions
+      # (older: "Signer #1 certificate SHA-256 digest: ..."; 37.0.0: "V2 Signer:
+      # certificate SHA-256 digest: ..."), and "newest installed" would let a runner
+      # image update change the format under us. Bumping the version is a deliberate
+      # edit here. The parser below also accepts both formats.
+      #
+      # shell: bash runs with -o pipefail, so a failing apksigner is not hidden by
+      # the pipe into tee (the default shell is plain "bash -e", which would hide it).
       - name: Verify APK signature
+        shell: bash
+        env:
+          BUILD_TOOLS_VERSION: '37.0.0'
         run: |
           APK=app/build/outputs/apk/release/app-release.apk
           if [ ! -f "$APK" ]; then
             echo "::error::$APK not found: the release was left unsigned (check the four secrets)"
             exit 1
           fi
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION"
+          if [ ! -x "$BUILD_TOOLS/apksigner" ]; then
+            echo "build-tools $BUILD_TOOLS_VERSION not on the runner; installing it"
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;$BUILD_TOOLS_VERSION" > /dev/null
+          fi
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee apksigner.txt
-          ACTUAL=$(grep -m1 'Signer #1 certificate SHA-256 digest:' apksigner.txt | awk '{print $NF}')
-          EXPECTED=$(grep -o 'EXPECTED_CERT_SHA256 = "[0-9a-f]*"' \
-            app/build/generated/source/buildConfig/release/com/eastwest/hospicecare/BuildConfig.java | cut -d'"' -f2)
-          if [ -z "$ACTUAL" ] || [ "$ACTUAL" != "$EXPECTED" ]; then
+
+          # Every "<...> certificate SHA-256 digest: <hex>" line, whatever its prefix
+          # (Signer #1 / V2 Signer / V3 Signer). A source stamp is not the app signer,
+          # so it is left out. v1, v2 and v3 each print the same certificate, so
+          # exactly one signer means exactly one distinct digest.
+          DIGESTS=$(grep 'certificate SHA-256 digest:' apksigner.txt \
+            | grep -v '^Source Stamp' \
+            | awk '{print tolower($NF)}' | sort -u || true)
+          COUNT=$(printf '%s' "$DIGESTS" | grep -c . || true)
+          if [ "$COUNT" -ne 1 ]; then
+            echo "::error::Expected exactly one signing certificate, found $COUNT: ${DIGESTS//$'\n'/ }"
+            exit 1
+          fi
+          SIGNERS=$(grep -m1 '^Number of signers:' apksigner.txt | awk '{print $NF}' || true)
+          if [ -n "$SIGNERS" ] && [ "$SIGNERS" != "1" ]; then
+            echo "::error::Expected exactly one signer, apksigner reports $SIGNERS"
+            exit 1
+          fi
+          ACTUAL="$DIGESTS"
+          EXPECTED=$(grep -o 'EXPECTED_CERT_SHA256 = "[0-9a-fA-F]*"' \
+            app/build/generated/source/buildConfig/release/com/eastwest/hospicecare/BuildConfig.java \
+            | cut -d'"' -f2 | tr 'A-F' 'a-f' || true)
+          # Never compare empty or malformed values: both must be 64 hex characters.
+          if [[ ! "$ACTUAL" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not read a SHA-256 certificate digest from apksigner (got '$ACTUAL')"
+            exit 1
+          fi
+          if [[ ! "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::BuildConfig.EXPECTED_CERT_SHA256 is missing or malformed (got '$EXPECTED')"
+            exit 1
+          fi
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
             echo "::error::Signing certificate ($ACTUAL) does not match BuildConfig.EXPECTED_CERT_SHA256 ($EXPECTED)"
             exit 1
           fi
-          if "$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -q "application-debuggable"; then
+
+          # Written to a file first: piping straight into "grep -q" can kill aapt2 with
+          # SIGPIPE, and under pipefail that would read as "not debuggable".
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" > badging.txt
+          if grep -q "application-debuggable" badging.txt; then
             echo "::error::Release APK is debuggable"
             exit 1
           fi
