@@ -1,8 +1,40 @@
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     // KSP runs Room's annotation processor at compile time (see room-compiler below).
     alias(libs.plugins.ksp)
+}
+
+// SR-15: release signing comes ONLY from environment variables. In CI they are filled
+// from GitHub Secrets (see .github/workflows/android-ci.yml and
+// docs/R4-deployment/signing.md). Nothing about the key is written in this file or
+// anywhere in git. If any of the four is missing, the release build is left unsigned
+// (app-release-unsigned.apk), which Android refuses to install.
+val signingEnv = listOf(
+    "HOSPICECARE_KEYSTORE_PATH",
+    "HOSPICECARE_KEYSTORE_PASSWORD",
+    "HOSPICECARE_KEY_ALIAS",
+    "HOSPICECARE_KEY_PASSWORD",
+).map { providers.environmentVariable(it).orNull }
+val (keystorePath, keystorePassword, releaseKeyAlias, releaseKeyPassword) = signingEnv
+val hasReleaseSigning = signingEnv.all { !it.isNullOrBlank() }
+
+// SR-16: the SHA-256 digest of the release certificate, read from the same keystore.
+// IntegrityChecker compares the installed APK's certificate with it, to spot a
+// repackaged (re-signed) app. A certificate digest is public information (anyone can
+// read it from the APK), so it is safe in BuildConfig. Empty when unsigned: the check
+// is then skipped, because there is nothing to compare with.
+val releaseCertSha256: String = if (hasReleaseSigning) {
+    val keyStore = KeyStore.getInstance(file(keystorePath!!), keystorePassword!!.toCharArray())
+    val cert = keyStore.getCertificate(releaseKeyAlias)
+        ?: throw GradleException("HOSPICECARE_KEY_ALIAS was not found in the release keystore")
+    MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+        .joinToString("") { "%02x".format(it) }
+} else {
+    ""
 }
 
 android {
@@ -21,6 +53,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(keystorePath!!)
+                storePassword = keystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         // SR-12 evidence override. FLAG_SECURE blocks screenshots, so to capture evidence
         // screenshots of a debug build, build it with
@@ -29,14 +72,40 @@ android {
         debug {
             val allowCapture = providers.gradleProperty("hospicecare.allowScreenCapture").orNull == "true"
             buildConfigField("boolean", "ALLOW_SCREEN_CAPTURE", allowCapture.toString())
+            // Debug builds use the Android Studio debug key: no signature check.
+            buildConfigField("String", "EXPECTED_CERT_SHA256", "\"\"")
         }
         release {
             // Hard-wired: no property can switch FLAG_SECURE off in a release build.
             buildConfigField("boolean", "ALLOW_SCREEN_CAPTURE", "false")
+            buildConfigField("String", "EXPECTED_CERT_SHA256", "\"$releaseCertSha256\"")
+            // Signed only when all four HOSPICECARE_* variables are set (see top of file).
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+            // SR-15 / T05: a release APK must not be debuggable (no jdwp attach, no run-as).
+            isDebuggable = false
+            // R8 (AGP 9 DSL): shrinks, optimises and obfuscates (renames) classes.
+            // No packageScope: R8 must cover the WHOLE app, including our own
+            // com.eastwest.hospicecare code. The R3 setting limited it to androidx/kotlin,
+            // which left every app class name readable in the APK.
+            // Room and SQLCipher ship their own keep rules inside their AARs, and Compose
+            // needs none; our own rules are in src/main/keepRules/rules.keep.
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
+        }
+        // Local check that the R8-processed release code actually starts, without
+        // touching the installed debug app and its demo data:
+        //   ./gradlew :app:installReleaseSmoke
+        // Same code, R8 settings and BuildConfig as release, but a different
+        // application ID (".smoke", so it installs alongside as a separate app) and the
+        // debug key, so no release keystore is needed. Never distributed; CI ignores it.
+        // If the HOSPICECARE_* variables are set when you build it, it also inherits the
+        // release certificate digest, so the login screen shows the "signature does not
+        // match" warning: a safe way to demonstrate the repackaging check (SR-16).
+        create("releaseSmoke") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".smoke"
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
@@ -46,6 +115,28 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true // BuildConfig.ALLOW_SCREEN_CAPTURE (SR-12, debug evidence only)
+    }
+    // Android Lint (run in CI on every push). abortOnError: any lint ERROR fails the build.
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+        // Security checks promoted from warning to error, so CI fails if one appears:
+        // debuggable hard-coded in the manifest, trust-all TLS, WebView JavaScript,
+        // exported components without a permission, insecure network config.
+        error += setOf(
+            "HardcodedDebugMode",
+            "TrustAllX509TrustManager",
+            "BadHostnameVerifier",
+            "SetJavaScriptEnabled",
+            "ExportedService",
+            "ExportedContentProvider",
+            "ExportedReceiver",
+            "InsecureBaseConfiguration",
+            "UnsafeProtectedBroadcastReceiver",
+        )
+        // "A newer version is available": Dependabot already raises a PR for each one,
+        // so lint repeating it only hides the findings that matter.
+        disable += setOf("GradleDependency", "NewerVersionAvailable")
     }
     // MigrationTestHelper reads the exported schema JSON files from the test APK's assets.
     sourceSets {
@@ -58,6 +149,39 @@ android {
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
+
+// SR-10: no logging in app code. Fails the build if a source file in src/main calls
+// android.util.Log, println/print, System.out/err or printStackTrace, because any of
+// them can put patient data, passwords or keys into Logcat. It runs before every
+// build (preBuild), so it fails locally, in lint and in CI alike. Comment lines are
+// skipped so the rule itself can be documented. Plain Gradle, no extra plugin:
+// Android Lint has no built-in "no Log calls" check, and a custom lint rule or
+// detekt would each add a dependency for one regular expression.
+val checkNoLogging = tasks.register("checkNoLogging") {
+    description = "Fails if app code writes to Logcat or stdout (SR-10)."
+    group = "verification"
+    val sources = fileTree("src/main/java") { include("**/*.kt", "**/*.java") }
+    val marker = layout.buildDirectory.file("checkNoLogging/passed")
+    inputs.files(sources)
+    outputs.file(marker) // lets Gradle skip the scan when no source changed
+    doLast {
+        val forbidden = Regex(
+            """\bLog\.(v|d|i|w|e|wtf|println)\s*\(|\bprintln\s*\(|\bprint\s*\(|System\.(out|err)\b|\.printStackTrace\s*\(""",
+        )
+        val hits = sources.files.sorted().flatMap { file ->
+            file.readLines().mapIndexedNotNull { i, line ->
+                val code = line.trim()
+                val isComment = code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")
+                if (!isComment && forbidden.containsMatchIn(line)) "${file.name}:${i + 1}: $code" else null
+            }
+        }
+        if (hits.isNotEmpty()) {
+            throw GradleException("Logging is not allowed in app code (SR-10):\n" + hits.joinToString("\n"))
+        }
+        marker.get().asFile.apply { parentFile.mkdirs(); writeText("ok") }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(checkNoLogging) }
 
 // Make a crashed instrumented run fail the build.
 // If the app process dies before any test starts (e.g. a crash in Application.onCreate),

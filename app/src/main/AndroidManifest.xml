@@ -2,11 +2,29 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!--
+        SR-16: from Android 11, an app can only see the other apps it names here.
+        These are the root manager apps IntegrityChecker.ROOT_PACKAGES looks for; the
+        two lists must match. Naming exact packages gives no wider visibility.
+    -->
+    <queries>
+        <package android:name="com.topjohnwu.magisk" />
+        <package android:name="eu.chainfire.supersu" />
+        <package android:name="com.koushikdutta.superuser" />
+        <package android:name="com.noshufou.android.su" />
+        <package android:name="com.thirdparty.superuser" />
+        <package android:name="com.yellowes.su" />
+        <package android:name="com.kingroot.kinguser" />
+        <package android:name="me.weishu.kernelsu" />
+    </queries>
+
     <application
         android:name=".HospiceCareApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -24,6 +42,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            SR-13: only MainActivity may be exported. The androidx.profileinstaller
+            library merges in this receiver with exported="true" (guarded by the DUMP
+            permission, which only adb/system holds). It only lets a developer push a
+            baseline profile over adb for benchmarking; profiles are still installed at
+            startup by ProfileInstallerInitializer. tools:node="remove" deletes it from
+            the merged manifest, so the app exposes no receiver at all.
+            tools:ignore="MissingClass": the library is a transitive runtime dependency,
+            so lint cannot see the class; the entry only exists to be removed.
+        -->
+        <receiver
+            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+            tools:ignore="MissingClass"
+            tools:node="remove" />
     </application>
 
 </manifest>
