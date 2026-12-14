@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SR-14 / T-network (OWASP M5, MASVS NETWORK-1): HTTPS only.
+    The app makes no network calls today (it does not even request the INTERNET
+    permission), so this is defence in depth for the cloud option investigated in R4
+    (FR-08): any future HTTP call fails instead of sending data in clear text.
+    - cleartextTrafficPermitted="false": plain http:// is refused for every domain.
+    - Only the system's trusted CAs; certificates a user installs (e.g. an
+      interception proxy) are NOT trusted.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
