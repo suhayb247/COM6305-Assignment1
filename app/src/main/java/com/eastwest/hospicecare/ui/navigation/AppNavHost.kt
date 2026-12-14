@@ -149,7 +149,10 @@ fun AppNavHost(container: AppContainer, navController: NavHostController = remem
                     initializer { LoginViewModel(container.authService, container.sessionManager, container.clock) }
                 },
             )
-            LoginScreen(vm, onLoggedIn = {
+            // SR-16: the warning banner follows the integrity result, which may arrive
+            // a moment after this screen first appears.
+            val integrity by container.integrityMonitor.decision.collectAsState()
+            LoginScreen(vm, integrity, onLoggedIn = {
                 // Remove Login, so Back from the patient list leaves the app instead.
                 navController.navigate(Routes.PATIENTS) { popUpTo(Routes.LOGIN) { inclusive = true } }
             })

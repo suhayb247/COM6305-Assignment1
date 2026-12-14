@@ -43,4 +43,8 @@ enum class AuditAction {
     CARE_RECORD_AMEND,
     /** A new version of the care plan, including its first one (US-16). */
     CARE_PLAN_UPDATE,
+
+    // Device integrity (SR-16). Written once per app start when a check fails; the
+    // entity lists the failed checks as IntegrityIssue codes. Warn only: access continues.
+    INTEGRITY_WARNING,
 }

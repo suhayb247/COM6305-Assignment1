@@ -1,0 +1,29 @@
+# Dependabot (SR-17, threat T16): weekly pull requests that update
+#  - Gradle dependencies and plugins (gradle/libs.versions.toml, build files), and
+#  - the GitHub Actions used in .github/workflows (it updates the pinned SHAs too).
+# Every PR runs the full CI workflow, so an update is only merged if tests and lint pass.
+# Security fixes for known vulnerabilities are raised as soon as an alert appears,
+# independent of this weekly schedule (enable "Dependabot security updates" in the
+# repository settings; see docs/R4-deployment/signing.md, step 6).
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build(deps)
+    groups:
+      # One PR for all minor/patch bumps instead of one per library; major versions
+      # (which may break the build) still get their own PR each.
+      gradle-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci(deps)
