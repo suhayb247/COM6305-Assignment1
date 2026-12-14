@@ -1,12 +1,26 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
+# R8 keep rules for HospiceCare (SR-15). AGP passes every file in src/main/keepRules to R8.
 #
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
+# Why this file keeps (almost) nothing:
+# - Room: room-runtime's AAR ships "-keep class * extends androidx.room.RoomDatabase { void <init>(); }",
+#   which keeps the generated AppDatabase_Impl that Room creates by reflection.
+#   Room's generated DAO code calls our entities directly, so they need no rule.
+# - SQLCipher: sqlcipher-android's AAR ships rules that keep net.zetetic.database.**
+#   (its JNI code looks those classes up by name).
+# - Compose: no reflection, no rules needed.
+# - The password blocklist is read with an absolute resource path ("/common-passwords.txt"),
+#   so renaming PasswordPolicy does not break it.
+# Keep this list short: every -keep is a class an attacker can read by its real name.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# SR-10, defence in depth: there are no android.util.Log calls in our code (the
+# checkNoLogging Gradle task fails the build if one is added). If one ever slipped into
+# a library, R8 removes the call from the release APK, because it is told the call has
+# no side effects.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+    public static int w(...);
+    public static int e(...);
+    public static int wtf(...);
+    public static int println(...);
+}

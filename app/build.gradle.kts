@@ -33,9 +33,16 @@ android {
         release {
             // Hard-wired: no property can switch FLAG_SECURE off in a release build.
             buildConfigField("boolean", "ALLOW_SCREEN_CAPTURE", "false")
+            // SR-15 / T05: a release APK must not be debuggable (no jdwp attach, no run-as).
+            isDebuggable = false
+            // R8 (AGP 9 DSL): shrinks, optimises and obfuscates (renames) classes.
+            // No packageScope: R8 must cover the WHOLE app, including our own
+            // com.eastwest.hospicecare code. The R3 setting limited it to androidx/kotlin,
+            // which left every app class name readable in the APK.
+            // Room and SQLCipher ship their own keep rules inside their AARs, and Compose
+            // needs none; our own rules are in src/main/keepRules/rules.keep.
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }
