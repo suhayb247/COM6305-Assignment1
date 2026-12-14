@@ -19,7 +19,7 @@ HospiceCare is an Android app (Kotlin, Jetpack Compose, Room) that lets authoris
 |---|---|---|
 | A1 | Devices are hospice-owned and enrolled in MDM with a device screen lock | Device-level protections weaker; app-level lock becomes the only barrier |
 | A2 | One device may be shared by several staff on a shift | Requires per-user login, short inactivity timeout and no "remember me" |
-| A3 | Devices run Android 8.0 (API 26) or later | Older devices lack required Keystore features |
+| A3 | Devices run Android 10 (API 29) or later | Older devices lack required Keystore features and no longer receive security patches. *Changed in R4 from Android 8.0 (API 26) after the MobSF scan flagged minSdk 26 (see `docs/testing/R4-mobsf-triage.md`).* |
 | A4 | The hospice holds a published DSPT assessment and has a Caldicott Guardian | App must support, not replace, organisational IG |
 
 ## 2. Stakeholders
@@ -83,7 +83,7 @@ These map one-to-one to the eight minimum functional requirements in the brief.
 | NFR-02 | Performance | Login (including key derivation) completes in < 2 s on a mid-range device; lists of 500 patients scroll without jank |
 | NFR-03 | Availability | Core functions work fully offline |
 | NFR-04 | Maintainability | MVVM with repository layer; unit tests for domain rules; lint and detekt clean in CI |
-| NFR-05 | Portability | minSdk 26, targetSdk current |
+| NFR-05 | Portability | minSdk 29 (Android 10), targetSdk current. *Changed in R4 from minSdk 26 after the MobSF finding.* |
 
 ## 6. Legal, ethical, professional and operational requirements
 

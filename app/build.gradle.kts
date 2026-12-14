@@ -45,7 +45,9 @@ android {
 
     defaultConfig {
         applicationId = "com.eastwest.hospicecare"
-        minSdk = 26
+        // Android 10. Raised from 26 in R4 after the MobSF scan ("App can be installed on
+        // a vulnerable Android version"): Android 8/9 no longer get security patches.
+        minSdk = 29
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
