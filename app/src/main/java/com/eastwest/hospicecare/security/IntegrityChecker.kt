@@ -147,8 +147,9 @@ class IntegrityChecker(
          * "/dev/block/dm-0 /system ext4 ro,seclabel,relatime 0 0":
          * device, mount point, type, options. A normal device mounts system read-only;
          * rooting tools often remount it "rw" to install su.
-         * "/" counts only when it is a real partition: on older devices (Android 8/9 without
-         * system-as-root) "/" is a "rootfs" ramdisk that is always rw, which is normal.
+         * "/" counts only when it is a real partition: on devices upgraded to Android 10
+         * from 9 or earlier without system-as-root, "/" is a "rootfs" ramdisk that is
+         * always rw, which is normal.
          */
         fun isSystemWritable(mounts: String): Boolean = mounts.lineSequence().any { line ->
             val fields = line.trim().split(Regex("\\s+"))

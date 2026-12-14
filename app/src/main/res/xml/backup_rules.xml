@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    SR-11 for Android 8.0 to 11 (API 26 to 30), which read fullBackupContent instead of
+    SR-11 for Android 10 and 11 (API 29 and 30), which read fullBackupContent instead of
     data_extraction_rules.xml. allowBackup="false" already disables backup there; this
     file excludes everything as a second layer in case allowBackup is ever changed.
 -->
