@@ -11,6 +11,7 @@ import com.eastwest.hospicecare.data.SaveResult
 import com.eastwest.hospicecare.data.StaffRepository
 import com.eastwest.hospicecare.data.assertDenied
 import com.eastwest.hospicecare.data.entity.AppointmentType
+import com.eastwest.hospicecare.data.entity.AuditEntityType
 import com.eastwest.hospicecare.data.entity.AuditLog
 import com.eastwest.hospicecare.data.entity.CareRecordType
 import com.eastwest.hospicecare.data.entity.CareTeam
@@ -22,6 +23,8 @@ import com.eastwest.hospicecare.domain.ObservationInput
 import com.eastwest.hospicecare.domain.PasswordPolicy
 import com.eastwest.hospicecare.domain.PlaceOfCare
 import com.eastwest.hospicecare.domain.Permission
+import com.eastwest.hospicecare.security.IntegrityIssue
+import com.eastwest.hospicecare.security.IntegrityMonitor
 import com.eastwest.hospicecare.security.PasswordHasher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -152,6 +155,9 @@ class AuditPrivacyTest {
         env.repository.archive(patientId, PatientStatus.DECEASED)
         env.sessionManager.logout()
 
+        // SR-16: an app start on a device that fails every integrity check.
+        IntegrityMonitor(check = { IntegrityIssue.entries.toSet() }, audit = { env.audit }).runOnce()
+
         val rows = env.auditDao.rows
         assertCoversEveryAction(rows)
         assertEquals("care records written", 6, env.careRecordDao.rows.size)
@@ -184,6 +190,12 @@ class AuditPrivacyTest {
         val ids = env.staffDao.rows.keys + env.patientDao.rows.keys + env.appointmentDao.rows.keys +
             env.visitDao.rows.keys + env.careRecordDao.rows.map { it.id }
         row.actorId?.let { assertTrue("actor is not a staff ID: $it", it in env.staffDao.rows.keys) }
+        if (row.entityType == AuditEntityType.DEVICE) {
+            // INTEGRITY_WARNING: the entity is a list of failed-check codes, e.g. "ROOTED,EMULATOR".
+            val issueCodes = IntegrityIssue.entries.map { it.name }
+            assertTrue("not integrity codes: ${row.entityId}", row.entityId!!.split(",").all { it in issueCodes })
+            return
+        }
         row.entityId?.let { id ->
             val parts = id.split("/") // a care-team link is "patientId/staffId"
             assertTrue("entity is not a record ID: $id", parts.size in 1..2 && parts.all { it in ids })

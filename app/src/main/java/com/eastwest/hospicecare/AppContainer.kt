@@ -15,8 +15,11 @@ import com.eastwest.hospicecare.domain.AuthService
 import com.eastwest.hospicecare.domain.PasswordPolicy
 import com.eastwest.hospicecare.domain.PolicyCheck
 import com.eastwest.hospicecare.domain.SessionManager
+import com.eastwest.hospicecare.security.AndroidDeviceSignals
 import com.eastwest.hospicecare.security.AndroidKeystoreKeyProvider
 import com.eastwest.hospicecare.security.DatabaseKeyException
+import com.eastwest.hospicecare.security.IntegrityChecker
+import com.eastwest.hospicecare.security.IntegrityMonitor
 import com.eastwest.hospicecare.security.KeyManager
 import com.eastwest.hospicecare.security.PasswordHasher
 import kotlinx.coroutines.CoroutineScope
@@ -91,6 +94,16 @@ class AppContainer(context: Context) {
         withContext(Dispatchers.IO) {
             try {
                 openedDatabase = EncryptedDatabaseOpener(appContext, keyManager).open()
+                // SR-16: now that the audit trail can be written, check the device once.
+                // In the background, so the login screen is not held up by it.
+                appScope.launch(Dispatchers.IO) {
+                    try {
+                        integrityMonitor.runOnce()
+                    } catch (e: Exception) {
+                        // A failed audit write must not crash the app; the banner still
+                        // shows, because runOnce publishes the result first. Not logged (SR-10).
+                    }
+                }
                 DatabaseOpenResult.Ready
             } catch (e: DatabaseKeyException) {
                 DatabaseOpenResult.Failed(e.reason)
@@ -126,6 +139,21 @@ class AppContainer(context: Context) {
         // One watcher for the life of the process: ends a session after 5 idle minutes (SR-04).
         appScope.launch { sessionManager.watchInactivity() }
     }
+
+    /**
+     * Root, debugger, emulator and signature checks (SR-16). isReleaseBuild is
+     * !BuildConfig.DEBUG, so it is true for release and releaseSmoke builds.
+     * Built now (cheap: nothing runs until runOnce), with the audit logger passed as
+     * a function for the same reason as sessionManager above.
+     */
+    val integrityMonitor = IntegrityMonitor(
+        check = IntegrityChecker(
+            signals = AndroidDeviceSignals(appContext),
+            isReleaseBuild = !BuildConfig.DEBUG,
+            expectedCertSha256 = BuildConfig.EXPECTED_CERT_SHA256,
+        )::check,
+        audit = { auditLogger },
+    )
 
     val passwordPolicy: PasswordPolicy by lazy { PasswordPolicy() }
 

@@ -16,8 +16,13 @@ enum class AuditOutcome {
     FAILED,
 }
 
-/** What kind of record [AuditLog.entityId] points at. A fixed set, so no free text gets in. */
-enum class AuditEntityType { STAFF, PATIENT, CARE_TEAM, APPOINTMENT, VISIT, AUDIT_LOG, CARE_RECORD }
+/**
+ * What kind of record [AuditLog.entityId] points at. A fixed set, so no free text gets in.
+ * DEVICE (SR-16): the entity is not a record but the failed integrity checks, as
+ * IntegrityIssue codes such as "ROOTED,EMULATOR". Stored as text, so adding a value
+ * needs no database migration.
+ */
+enum class AuditEntityType { STAFF, PATIENT, CARE_TEAM, APPOINTMENT, VISIT, AUDIT_LOG, CARE_RECORD, DEVICE }
 
 /**
  * One row of the audit trail (AUDIT_LOG in the data model, US-18, FR-09, SR-18).
