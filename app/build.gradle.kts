@@ -45,6 +45,17 @@ android {
                 enable = true
             }
         }
+        // Local check that the R8-processed release code actually starts, without
+        // touching the installed debug app and its demo data:
+        //   ./gradlew :app:installReleaseSmoke
+        // Same code, R8 settings and BuildConfig as release, but a different
+        // application ID (".smoke", so it installs alongside as a separate app) and the
+        // debug key, so no release keystore is needed. Never distributed; CI ignores it.
+        create("releaseSmoke") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".smoke"
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
