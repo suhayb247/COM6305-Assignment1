@@ -65,6 +65,28 @@ android {
         compose = true
         buildConfig = true // BuildConfig.ALLOW_SCREEN_CAPTURE (SR-12, debug evidence only)
     }
+    // Android Lint (run in CI on every push). abortOnError: any lint ERROR fails the build.
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+        // Security checks promoted from warning to error, so CI fails if one appears:
+        // debuggable hard-coded in the manifest, trust-all TLS, WebView JavaScript,
+        // exported components without a permission, insecure network config.
+        error += setOf(
+            "HardcodedDebugMode",
+            "TrustAllX509TrustManager",
+            "BadHostnameVerifier",
+            "SetJavaScriptEnabled",
+            "ExportedService",
+            "ExportedContentProvider",
+            "ExportedReceiver",
+            "InsecureBaseConfiguration",
+            "UnsafeProtectedBroadcastReceiver",
+        )
+        // "A newer version is available": Dependabot already raises a PR for each one,
+        // so lint repeating it only hides the findings that matter.
+        disable += setOf("GradleDependency", "NewerVersionAvailable")
+    }
     // MigrationTestHelper reads the exported schema JSON files from the test APK's assets.
     sourceSets {
         getByName("androidTest").assets.srcDir("$projectDir/schemas")
@@ -76,6 +98,39 @@ android {
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
+
+// SR-10: no logging in app code. Fails the build if a source file in src/main calls
+// android.util.Log, println/print, System.out/err or printStackTrace, because any of
+// them can put patient data, passwords or keys into Logcat. It runs before every
+// build (preBuild), so it fails locally, in lint and in CI alike. Comment lines are
+// skipped so the rule itself can be documented. Plain Gradle, no extra plugin:
+// Android Lint has no built-in "no Log calls" check, and a custom lint rule or
+// detekt would each add a dependency for one regular expression.
+val checkNoLogging = tasks.register("checkNoLogging") {
+    description = "Fails if app code writes to Logcat or stdout (SR-10)."
+    group = "verification"
+    val sources = fileTree("src/main/java") { include("**/*.kt", "**/*.java") }
+    val marker = layout.buildDirectory.file("checkNoLogging/passed")
+    inputs.files(sources)
+    outputs.file(marker) // lets Gradle skip the scan when no source changed
+    doLast {
+        val forbidden = Regex(
+            """\bLog\.(v|d|i|w|e|wtf|println)\s*\(|\bprintln\s*\(|\bprint\s*\(|System\.(out|err)\b|\.printStackTrace\s*\(""",
+        )
+        val hits = sources.files.sorted().flatMap { file ->
+            file.readLines().mapIndexedNotNull { i, line ->
+                val code = line.trim()
+                val isComment = code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")
+                if (!isComment && forbidden.containsMatchIn(line)) "${file.name}:${i + 1}: $code" else null
+            }
+        }
+        if (hits.isNotEmpty()) {
+            throw GradleException("Logging is not allowed in app code (SR-10):\n" + hits.joinToString("\n"))
+        }
+        marker.get().asFile.apply { parentFile.mkdirs(); writeText("ok") }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(checkNoLogging) }
 
 // Make a crashed instrumented run fail the build.
 // If the app process dies before any test starts (e.g. a crash in Application.onCreate),
