@@ -11,4 +11,4 @@ import kotlinx.coroutines.Dispatchers
  * however long the test takes. Unconfined runs the logout audit write at once.
  */
 fun testSessionManager(audit: AuditLogger = AuditLogger(FakeAuditLogDao(), MutableClock())) =
-    SessionManager(audit, CoroutineScope(Dispatchers.Unconfined), now = { 0L })
+    SessionManager({ audit }, CoroutineScope(Dispatchers.Unconfined), now = { 0L })

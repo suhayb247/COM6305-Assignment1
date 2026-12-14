@@ -42,7 +42,11 @@ data class Session(val staffId: String, val displayName: String, val role: Role)
  * if the user touched the screen meanwhile it sleeps for the time left, otherwise
  * it ends the session. There is no timer to cancel and restart on every touch.
  *
- * @param audit records LOGOUT and SESSION_TIMEOUT.
+ * @param audit gives the logger that records LOGOUT and SESSION_TIMEOUT. A function,
+ *   not the logger itself, so it is only called when a row is written. AppContainer
+ *   builds this class in Application.onCreate, before the encrypted database is open
+ *   (US-17); a row is only written when a session ends, and a session can only start
+ *   after login, which needs the open database.
  * @param scope where those audit rows are written. It must outlive the screens
  *   (AppContainer's app scope): the session is cleared FIRST, which closes the
  *   screens, and only then is the row written, so clearing is never delayed by,
@@ -53,7 +57,7 @@ data class Session(val staffId: String, val displayName: String, val role: Role)
  *   Tests pass the test scheduler's virtual time, so 5 minutes pass instantly.
  */
 class SessionManager(
-    private val audit: AuditLogger,
+    private val audit: () -> AuditLogger,
     private val scope: CoroutineScope,
     private val now: () -> Long,
     val timeoutMillis: Long = TIMEOUT_MILLIS,
@@ -129,7 +133,7 @@ class SessionManager(
         val ended = _current.value ?: return
         _current.value = null
         scope.launch {
-            audit.record(ended.staffId, action, entityType = AuditEntityType.STAFF, entityId = ended.staffId)
+            audit().record(ended.staffId, action, entityType = AuditEntityType.STAFF, entityId = ended.staffId)
         }
     }
 
