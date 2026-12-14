@@ -1,8 +1,40 @@
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     // KSP runs Room's annotation processor at compile time (see room-compiler below).
     alias(libs.plugins.ksp)
+}
+
+// SR-15: release signing comes ONLY from environment variables. In CI they are filled
+// from GitHub Secrets (see .github/workflows/android-ci.yml and
+// docs/R4-deployment/signing.md). Nothing about the key is written in this file or
+// anywhere in git. If any of the four is missing, the release build is left unsigned
+// (app-release-unsigned.apk), which Android refuses to install.
+val signingEnv = listOf(
+    "HOSPICECARE_KEYSTORE_PATH",
+    "HOSPICECARE_KEYSTORE_PASSWORD",
+    "HOSPICECARE_KEY_ALIAS",
+    "HOSPICECARE_KEY_PASSWORD",
+).map { providers.environmentVariable(it).orNull }
+val (keystorePath, keystorePassword, releaseKeyAlias, releaseKeyPassword) = signingEnv
+val hasReleaseSigning = signingEnv.all { !it.isNullOrBlank() }
+
+// SR-16: the SHA-256 digest of the release certificate, read from the same keystore.
+// IntegrityChecker compares the installed APK's certificate with it, to spot a
+// repackaged (re-signed) app. A certificate digest is public information (anyone can
+// read it from the APK), so it is safe in BuildConfig. Empty when unsigned: the check
+// is then skipped, because there is nothing to compare with.
+val releaseCertSha256: String = if (hasReleaseSigning) {
+    val keyStore = KeyStore.getInstance(file(keystorePath!!), keystorePassword!!.toCharArray())
+    val cert = keyStore.getCertificate(releaseKeyAlias)
+        ?: throw GradleException("HOSPICECARE_KEY_ALIAS was not found in the release keystore")
+    MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+        .joinToString("") { "%02x".format(it) }
+} else {
+    ""
 }
 
 android {
@@ -21,6 +53,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(keystorePath!!)
+                storePassword = keystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         // SR-12 evidence override. FLAG_SECURE blocks screenshots, so to capture evidence
         // screenshots of a debug build, build it with
@@ -29,10 +72,15 @@ android {
         debug {
             val allowCapture = providers.gradleProperty("hospicecare.allowScreenCapture").orNull == "true"
             buildConfigField("boolean", "ALLOW_SCREEN_CAPTURE", allowCapture.toString())
+            // Debug builds use the Android Studio debug key: no signature check.
+            buildConfigField("String", "EXPECTED_CERT_SHA256", "\"\"")
         }
         release {
             // Hard-wired: no property can switch FLAG_SECURE off in a release build.
             buildConfigField("boolean", "ALLOW_SCREEN_CAPTURE", "false")
+            buildConfigField("String", "EXPECTED_CERT_SHA256", "\"$releaseCertSha256\"")
+            // Signed only when all four HOSPICECARE_* variables are set (see top of file).
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
             // SR-15 / T05: a release APK must not be debuggable (no jdwp attach, no run-as).
             isDebuggable = false
             // R8 (AGP 9 DSL): shrinks, optimises and obfuscates (renames) classes.
@@ -51,6 +99,9 @@ android {
         // Same code, R8 settings and BuildConfig as release, but a different
         // application ID (".smoke", so it installs alongside as a separate app) and the
         // debug key, so no release keystore is needed. Never distributed; CI ignores it.
+        // If the HOSPICECARE_* variables are set when you build it, it also inherits the
+        // release certificate digest, so the login screen shows the "signature does not
+        // match" warning: a safe way to demonstrate the repackaging check (SR-16).
         create("releaseSmoke") {
             initWith(getByName("release"))
             applicationIdSuffix = ".smoke"
