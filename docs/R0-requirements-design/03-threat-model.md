@@ -53,7 +53,7 @@ flowchart LR
 **Highest risks (score ≥ 6) drive build priority:** T02, T01, T04, T07, T08, T09, T11, T12, T15.
 
 ## 3. Residual risks (carried into evaluation)
-- **Rooted device + runtime hooking (Frida):** an attacker with root during an unlocked session can read memory. Root detection only warns and can be bypassed; this will be demonstrated in R4 testing.
-- **No server-side enforcement:** all controls are client-side until a backend exists.
-- **Biometrics prove device-enrolled finger, not identity:** mitigated by binding to the user who last authenticated with a password.
+- **Rooted device + runtime hooking (Frida):** an attacker with root during an unlocked session can read memory. Root detection only warns and can be bypassed. **Demonstrated in R4:** on a rooted emulator, Frida 17.31.1 hooked `PolicyCheck.scopeFor` so a Receptionist could read care records and write a care note (evidence `docs/evidence/R4/12-frida-bypass-terminal.png`, `12a`, `12b`). The audit log recorded the Receptionist's `CARE_RECORD_CREATE` (`12c`), but the reads left no trace because reads are not audited. Without Frida the control holds (`12d`). Risk accepted for the local-only prototype; see `docs/testing/R4-test-results.md`.
+- **No server-side enforcement:** all controls are client-side until a backend exists. The Frida result above shows why: the mitigation is server-side authorisation plus app attestation (Play Integrity / App Check), set out in `docs/R4-deployment/cloud-evaluation.md` §4.
+- **Biometrics prove device-enrolled finger, not identity:** would be mitigated by binding to the user who last authenticated with a password. Biometric unlock (US-19) was descoped in R3, so this risk does not arise in the prototype; password login is the only way in.
 - **No break-glass access:** in an emergency a clinician outside the care team cannot view a record; documented trade-off of need-to-know versus availability.

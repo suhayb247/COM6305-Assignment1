@@ -58,10 +58,12 @@ detection present (`IntegrityChecker`); app signed (v2 scheme, RSA 4096).
 No finding is a real secret in the APK, and the only flagged code of ours that needed a
 change is `LoginUiState`. All logging and insecure-random hits are in libraries.
 
-**Observation (not flagged by MobSF):** `data.entity.Staff` is also a data class, and its
-generated `toString()` includes `passwordHash` and the salt. Nothing logs it, R8 may remove
-the unused method, and a PBKDF2 hash is not a password, so this is left as is. It is a
-candidate for the same redaction if `Staff` is ever printed.
+**Observation (not flagged by MobSF):** `data.entity.Staff` is also a data class, so a
+generated `toString()` would include `passwordHash` and the salt. On checking, `Staff`
+already overrides `toString()` to print only `id`, `role` and `status` (since R1,
+`751846d`), and `AuthServiceTest` asserts that the stored account's `toString()` does not
+contain the hash. No change was needed. (An earlier version of this note said the hash was
+printed; that was wrong.)
 
 ## Re-scan
 
