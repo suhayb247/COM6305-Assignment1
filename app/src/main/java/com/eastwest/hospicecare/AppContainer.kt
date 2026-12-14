@@ -113,8 +113,11 @@ class AppContainer(context: Context) {
     val auditLogger: AuditLogger by lazy { AuditLogger(database.auditLogDao(), clock) }
 
     // In memory only (US-07). elapsedRealtime: counts during sleep, and the user cannot change it.
+    // Built now, before the database is open (MainActivity uses it from onStart), so it gets
+    // the audit logger through a function: `auditLogger` reads the database, and reading it
+    // here would throw "Database not open" and crash the app in Application.onCreate.
     val sessionManager = SessionManager(
-        audit = auditLogger,
+        audit = { auditLogger },
         scope = appScope,
         now = SystemClock::elapsedRealtime,
     )
