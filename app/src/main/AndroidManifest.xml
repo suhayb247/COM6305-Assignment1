@@ -2,6 +2,22 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!--
+        SR-16: from Android 11, an app can only see the other apps it names here.
+        These are the root manager apps IntegrityChecker.ROOT_PACKAGES looks for; the
+        two lists must match. Naming exact packages gives no wider visibility.
+    -->
+    <queries>
+        <package android:name="com.topjohnwu.magisk" />
+        <package android:name="eu.chainfire.supersu" />
+        <package android:name="com.koushikdutta.superuser" />
+        <package android:name="com.noshufou.android.su" />
+        <package android:name="com.thirdparty.superuser" />
+        <package android:name="com.yellowes.su" />
+        <package android:name="com.kingroot.kinguser" />
+        <package android:name="me.weishu.kernelsu" />
+    </queries>
+
     <application
         android:name=".HospiceCareApp"
         android:allowBackup="false"
