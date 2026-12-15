@@ -1,10 +1,8 @@
 package com.eastwest.hospicecare.security
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.content.pm.Signature
 import android.os.Build
 import android.os.Debug
 import java.io.File
@@ -65,24 +63,17 @@ class AndroidDeviceSignals(context: Context) : DeviceSignals {
     )
 
     /**
-     * Android 9+ (API 28): GET_SIGNING_CERTIFICATES, and apkContentsSigners = the
-     * certificate(s) that signed this APK now (not older ones from key rotation).
-     * Android 8.x (API 26-27, our minSdk): only the older GET_SIGNATURES exists.
+     * GET_SIGNING_CERTIFICATES (Android 9+, always available since minSdk is 29):
+     * apkContentsSigners = the certificate(s) that signed this APK now (not older ones
+     * from key rotation). The deprecated GET_SIGNATURES fallback for Android 8 was
+     * removed in R4 when minSdk went from 26 to 29.
      * Signature.toByteArray() is the DER-encoded certificate, so its SHA-256 equals
      * the digest that keytool, apksigner and Gradle print.
      */
-    @SuppressLint("PackageManagerGetSignatures") // see below: only used on API 26-27
     override fun signingCertDigests(): Set<String>? =
         try {
-            val signatures: Array<Signature>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                packageInfo(appContext.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-                    .signingInfo?.apkContentsSigners
-            } else {
-                // Lint warns about GET_SIGNATURES because Android before 4.4 (API 19) did not
-                // check every certificate ("Fake ID" bug). minSdk is 26, so that bug cannot apply.
-                @Suppress("DEPRECATION")
-                packageInfo(appContext.packageName, PackageManager.GET_SIGNATURES).signatures
-            }
+            val signatures = packageInfo(appContext.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                .signingInfo?.apkContentsSigners
             signatures?.takeIf { it.isNotEmpty() }?.map { sha256Hex(it.toByteArray()) }?.toSet()
         } catch (e: Exception) {
             null // IntegrityChecker treats "cannot read" as a mismatch in release builds

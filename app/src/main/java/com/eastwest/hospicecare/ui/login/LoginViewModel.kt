@@ -25,6 +25,18 @@ data class LoginUiState(
     val loggedIn: Boolean = false,
 ) {
     val canSubmit: Boolean get() = username.isNotBlank() && password.isNotEmpty() && !busy
+
+    /**
+     * SR-10: never print the password. A data class's generated toString() lists every
+     * field, so this state would reveal the typed password if it ever reached a log,
+     * crash report or debugger dump (MobSF flagged its "password=" template in R4).
+     * Only whether something was typed is shown.
+     */
+    override fun toString(): String {
+        val shownPassword = if (password.isEmpty()) "<empty>" else "<redacted>"
+        return "LoginUiState(username=$username, password=$shownPassword, busy=$busy, " +
+            "error=$error, notice=$notice, loggedIn=$loggedIn)"
+    }
 }
 
 /**

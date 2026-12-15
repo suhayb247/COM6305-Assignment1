@@ -23,3 +23,7 @@ keystore.properties
 *.p12
 google-services.json
 .env
+
+# Local tools and submission files
+.claude/
+*.zip
