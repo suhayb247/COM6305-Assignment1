@@ -94,6 +94,32 @@ The remaining findings are library code or accepted risks (system trust anchors 
 
 **Decision.** **Risk accepted for the local-only prototype**: there is no server to move the check to (FR-08 investigated, local-only kept). It is recorded in `docs/R0-requirements-design/03-threat-model.md` §3 and in the residual risks below.
 
+## PBKDF2 timing (NFR-02)
+
+NFR-02 requires login, including key derivation, to complete in under 2 s on a mid-range device. Login runs one PBKDF2 derivation (`AuthService.login` → `PasswordHasher.verify`), so the hash time is the dominant cost. This closes the R1 known gap "PBKDF2 iteration count (210,000) not yet timed on a device".
+
+| Item | Value |
+|---|---|
+| Date | 15 December 2026 |
+| Device | Pixel 8 emulator (AVD), Android 14 (API 34), x86_64 image, on a Windows 11 host with an AMD Ryzen 5 3600 |
+| Test | Instrumented `security.PasswordHasherTimingTest`: the real production `PasswordHasher` (unchanged), 1 warm-up hash not counted, then 5 timed hashes at each iteration count with `SystemClock.elapsedRealtimeNanos`. Results reported through `Instrumentation.sendStatus` (no Logcat, SR-10). Asserts the 210,000 median is under 2,000 ms |
+| Install | `./gradlew :app:installDebug :app:installDebugAndroidTest` (installs over the existing app, so demo data is kept) |
+| Command | `adb shell am instrument -w -e class com.eastwest.hospicecare.security.PasswordHasherTimingTest com.eastwest.hospicecare.test/androidx.test.runner.AndroidJUnitRunner` |
+| Result | **OK (1 test)** in both runs |
+
+`connectedDebugAndroidTest` was deliberately not used: it reinstalls the app and wipes the manual test data.
+
+| Iterations | Run | Min (ms) | Median (ms) | Max (ms) | Meets NFR-02 (< 2,000 ms median) |
+|---|---|---|---|---|---|
+| 210,000 (`DEFAULT_ITERATIONS`, in use) | 1 | 1,042.5 | 1,067.0 | 1,700.2 | Yes |
+| 210,000 (`DEFAULT_ITERATIONS`, in use) | 2 | 1,640.9 | 1,657.1 | 1,660.0 | Yes |
+| 600,000 (OWASP figure for PBKDF2-HMAC-SHA256) | 1 | 2,698.1 | 2,766.8 | 3,225.8 | No |
+| 600,000 (OWASP figure for PBKDF2-HMAC-SHA256) | 2 | 2,822.5 | 4,646.6 | 4,678.1 | No |
+
+**Reading the result.** At the current 210,000 iterations every timed hash, in both runs, was under 2 s (worst 1,700 ms), so NFR-02 is met on this device, but with less margin than the design's 0.5–1 s target. At 600,000 iterations no hash was under 2 s, so raising the count to the OWASP figure would break NFR-02 here. `DEFAULT_ITERATIONS` is therefore left at 210,000 (OWASP's figure for PBKDF2-HMAC-SHA512, not SHA-256); the gap to the OWASP SHA-256 figure is a residual risk, offset by the 15-character minimum, the blocklist and lockout (SR-02, SR-03) and by the encrypted database (SR-06), which keeps the hashes unreadable to anyone who copies only the database file (MUC-01, `05-stolen-db-unreadable.png`).
+
+**Limits.** This is an emulator, not a real mid-range phone, so the result is indicative only. The emulator's x86_64 code runs on a desktop CPU, which is usually faster than a mid-range phone CPU, but it also shares that CPU with Windows and Android Studio. The two runs differ by up to about 60% (210,000 median 1,067 vs 1,657 ms), which points to host load rather than the code. A timing on a real mid-range phone is still needed to confirm NFR-02 before production.
+
 ## Defects found and fixed in R4
 
 | # | Found by | Defect | Evidence | Fix |
